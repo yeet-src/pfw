@@ -32,12 +32,12 @@ export class SavedState {
 
   // The module to save for the firewall as it now stands.
   moduleOf(firewall) {
-    const { rules, shadow } = firewall.settled;
+    const { rules, shadow, knobs } = firewall.settled;
     return `export default ${JSON.stringify({
       interfaces: firewall.interfaces.map((i) => i.name),
       ...keptRules(rules),
       previous: firewall.previous && !firewall.previous.empty ? keptRules(firewall.previous) : null,
-      knobs: firewall.knobs,
+      knobs,
       shadow,
     })};\n`;
   }

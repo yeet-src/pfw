@@ -230,9 +230,10 @@ export class Firewall {
     await this.#change(place ? this.#rules.without(place) : Ruleset.EMPTY);
   }
 
-  // What a trial goes back to: the policies and whether they only rehearse.
+  // What a trial goes back to: the policies, what their knobs are set to
+  // and whether they only rehearse.
   snapshot() {
-    return { rules: this.#rules, shadow: this.#shadow };
+    return { rules: this.#rules, shadow: this.#shadow, knobs: this.#knobs.toJSON() };
   }
 
   // What a restart should come back to: a change on trial is not kept.
@@ -251,10 +252,26 @@ export class Firewall {
 
   // Into shadow before the policies change and out of it after, so nothing
   // is blocked on the way that neither state would block.
-  async #restore({ rules, shadow }) {
+  async #restore({ rules, shadow, knobs }) {
     if (shadow) await this.setShadow(true);
     await this.#change(rules);
+    await this.#restoreKnobs(knobs);
     if (!shadow) await this.setShadow(false);
+  }
+
+  /* The knobs as `saved` had them. The policies were put back with the
+   * values of the change being undone, so each knob in place that differs
+   * is handed to the kernel again.
+   */
+  async #restoreKnobs(saved) {
+    const undone = this.#knobs;
+    this.#knobs = new Knobs(saved);
+
+    for (const policy of this.inPlace) {
+      const was = undone.of(policy);
+      const changed = this.#knobs.of(policy).filter((knob, slot) => knob.value !== was[slot].value);
+      for (const knob of changed) await this.#push(policy, { knob, value: knob.value });
+    }
   }
 
   /* Puts what was just changed on trial for `ms`: at the deadline the
