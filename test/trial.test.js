@@ -5,6 +5,7 @@ import { palette } from "#/ctl/render/palette.js";
 import { status } from "#/ctl/render/status.js";
 import { confirmOf } from "#/ctl/request.js";
 import { Firewall } from "#/fw/firewall.js";
+import { FIRST } from "#/fw/place.js";
 import { Policy } from "#/fw/policy.js";
 import { SavedState } from "#/fw/saved.js";
 import { Trial, parseSpan } from "#/fw/trial.js";
@@ -13,6 +14,16 @@ const { test } = yeet;
 
 const policy = (name) => new Policy(`rules:${name}.pfc@a1b2c3d`, "filter { decide pass; }");
 const source = (name) => ({ name: `rules:${name}.pfc@a1b2c3d`, source: "filter { decide pass; }" });
+
+const GUARD = `// @knob port  The port to guard.
+filter {
+  if (dport != knob("port") ?? 80) decide pass;
+  if (kstr("bad_host")) decide drop("blocked_host");
+  decide pass;
+}
+`;
+const guard = () => new Policy("rules:guard.pfc@a1b2c3d", GUARD);
+const port = (fw) => fw.knobs.of(guard()).find((k) => k.name === "port").value;
 
 // Attached to nothing, a firewall has no VM, and needs no kernel.
 async function firewall() {
@@ -154,6 +165,50 @@ test("rollback during a trial undoes the trial, now", async () => {
   assertEquals(fw.shadow, true);
   assertEquals(fw.policy.key, "rules:a.pfc");
   assert(!fw.trial.pending);
+});
+
+test("a knob changed during a trial goes back with it", async () => {
+  const fw = await firewall();
+  await fw.enforce(guard());
+  await fw.setKnob(guard(), "port", "9999");
+
+  const before = fw.snapshot();
+  await fw.enforce(policy("b"), FIRST);
+  await fw.setKnob(guard(), "port", "9998");
+  await fw.setKnob(guard(), "bad_host", "example.com");
+  fw.tryFor(60_000, before);
+  assertEquals(port(fw), 9998n);
+
+  await fw.rollback();
+  assertEquals(port(fw), 9999n);
+  assertEquals(fw.knobs.toJSON(), { "rules:guard.pfc": { port: "9999" } });
+});
+
+test("a knob changed during a trial that runs out goes back", async () => {
+  const fw = await firewall();
+  await fw.enforce(guard());
+
+  const before = fw.snapshot();
+  await fw.setKnob(guard(), "port", "9998");
+  fw.tryFor(30, before);
+
+  await sleep(80);
+  assertEquals(port(fw), 80n);
+  assertEquals(fw.knobs.toJSON(), {});
+});
+
+test("a restart during a trial comes back to the knobs that were confirmed", async () => {
+  const fw = await firewall();
+  await fw.enforce(guard());
+  await fw.setKnob(guard(), "port", "9999");
+
+  const before = fw.snapshot();
+  await fw.setKnob(guard(), "port", "9998");
+  fw.tryFor(60_000, before);
+  assertEquals(saved(fw).knobs, { "rules:guard.pfc": { port: "9999" } });
+
+  fw.confirm();
+  assertEquals(saved(fw).knobs, { "rules:guard.pfc": { port: "9998" } });
 });
 
 test("the policy before survives a restart", async () => {
