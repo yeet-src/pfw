@@ -4,6 +4,7 @@
  */
 import { PfwVm } from "pfw-core/loader";
 
+import { Census } from "#/fw/census.js";
 import { withPrograms } from "#/fw/counted.js";
 import { Knobs } from "#/fw/knobs.js";
 import { Offenders } from "#/fw/offenders.js";
@@ -31,13 +32,15 @@ export class Firewall {
   #shadow;
   #rates = new Rates();
   #offenders = new Offenders();
+  #census = new Census();
 
   // The policies before the last change; undefined until there has been one.
   #previous;
   #trial = new Trial((before) => this.#lapse(before));
   #lapsedAt = null;
 
-  constructor({ interfaces, object, base, knobs, shadow = false }) {
+  constructor({ interfaces, object, base, knobs, shadow = false, census = null }) {
+    if (census?.sources?.length) this.#census.set(census.sources, census.mark ?? null);
     this.#knobs = new Knobs(knobs);
     this.#shadow = Boolean(shadow);
     this.#object = object;
@@ -52,6 +55,8 @@ export class Firewall {
     const vm = new PfwVm({ iface: interfaces.map((i) => i.index), object: this.#object, base: this.#base });
     // The VM tells of a verdict only where the policy logged: see offenders.js.
     vm.onVerdict((event) => this.#offenders.note(event, { would: this.#shadow }));
+    // Copies a tap policy sends, for the census: see census.js.
+    vm.onSample((sample) => this.#census.note(sample));
     return vm;
   }
 
@@ -317,6 +322,11 @@ export class Firewall {
   async sample() {
     if (!this.#vm) return this.#rates.reset();
     this.#rates.push(await this.stats(), Date.now());
+  }
+
+  // Which attacks arrive that nothing in place stops.
+  get census() {
+    return this.#census;
   }
 
   get rates() {

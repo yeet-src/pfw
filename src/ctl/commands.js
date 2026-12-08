@@ -28,6 +28,10 @@
  *   knob-set <knob> <value>     set one, for that policy
  *   knob-unset <knob>           back to the policy's default
  *   offenders                   the sources the policies stopped, of those they logged
+ *   census                      what each policy it was given would have stopped
+ *   census-on <count> [mark=<word>]
+ *                               count with these policies (their sources follow)
+ *   census-off                  stop counting
  *   saved                       the firewall's state, as a module to keep
  *
  * A place is the default, the chain run first, or a route
@@ -157,6 +161,24 @@ export const commands = {
 
   offenders: (firewall) => ({ view: "offenders", ok: true, data: { offenders: firewall.offenders } }),
 
+  census: (firewall, _request, _state, notice) => ({
+    view: "census",
+    ok: true,
+    notice,
+    data: { census: firewall.census.report(firewall.inPlace.map((policy) => policy.key)) },
+  }),
+
+  "census-on"(firewall, { rest, sources }) {
+    if (sources.length === 0) throw new Error("Give the census policies to count with");
+    const { taken, refused } = firewall.census.set(sources, rest.match(/(?:^| )mark=(\S+)/)?.[1] ?? null);
+    const left = refused.length > 0 ? `; ${refused.length} did not compile and were left out` : "";
+    return commands.census(firewall, null, null, `counting with ${taken} policies${left}`);
+  },
+
+  "census-off"(firewall) {
+    firewall.census.set([]);
+    return commands.census(firewall, null, null, "the census is off");
+  },
   // Where the firewall's state is saved, and the module to save there.
   saved: (firewall, _request, state) => ({
     view: "saved",

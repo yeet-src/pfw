@@ -1,0 +1,23 @@
+// @description Copies the first payload packets of each TCP connection to the service, for the census. Stops nothing.
+// @tags census, sampling
+// @knob packets  How many payload packets of a connection are copied.
+//
+// The census runs every pulled policy over these copies, off the packet
+// path, to say which attacks are arriving that no policy in place stops.
+// It is run first, so it sees every packet whatever its route: a group
+// with `pfw_census: true` has it there (pfw menuconfig sets that).
+//
+// A request's line and headers are in a connection's first payload
+// packets, so four of them is most of what the policies look for, and the
+// cost is bounded by connections, not by packets. flow.r3 is where the
+// count is kept: a policy that uses that register cannot share a
+// connection with this one.
+filter {
+  if (proto != 6) decide pass;
+  if (len == 0) decide pass;
+  if (flow.r3 < knob("packets") ?? 4) {
+    flow.r3 = flow.r3 + 1;
+    sample(1514, "census");
+  }
+  decide pass;
+}

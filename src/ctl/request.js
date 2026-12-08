@@ -6,6 +6,7 @@
  *   apply [confirm=<time> ][at=<place> ]<bytes> <name>\n<bytes of pfw-C>
  *   clear [at=<place>]
  *   check <count> [<filter>...]\n  then <count> of  <bytes> <name>\n<bytes of pfw-C>
+ *   census-on <count>\n  then <count> of them, as for check
  *   knobs <0|1>, knob-set <0|1> <knob> <value>, knob-unset <0|1> <knob>
  *                    then, for 1, the one policy they are about
  *
@@ -60,6 +61,8 @@ const SOURCES = {
     for (let i = 0; i < Number(count); i++) sources.push(await readSource(await stream.line(MAX_HEADER_BYTES), stream));
     return sources;
   },
+
+  "census-on": async (rest, stream) => SOURCES.check(rest, stream),
 
   knobs: optionalSource,
   "knob-set": optionalSource,
