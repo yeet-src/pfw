@@ -6,6 +6,7 @@ import { PfwVm } from "pfw-core/loader";
 
 import { withPrograms } from "#/fw/counted.js";
 import { Knobs } from "#/fw/knobs.js";
+import { Offenders } from "#/fw/offenders.js";
 import { DEFAULT, FIRST } from "#/fw/place.js";
 import { Rates } from "#/fw/rates.js";
 import { Ruleset } from "#/fw/ruleset.js";
@@ -29,6 +30,7 @@ export class Firewall {
   #scopes = new Scopes();
   #shadow;
   #rates = new Rates();
+  #offenders = new Offenders();
 
   // The policies before the last change; undefined until there has been one.
   #previous;
@@ -47,7 +49,10 @@ export class Firewall {
   // No interfaces, no VM: a PfwVm always owns at least one hook.
   #vmOn(interfaces) {
     if (interfaces.length === 0) return null;
-    return new PfwVm({ iface: interfaces.map((i) => i.index), object: this.#object, base: this.#base });
+    const vm = new PfwVm({ iface: interfaces.map((i) => i.index), object: this.#object, base: this.#base });
+    // The VM tells of a verdict only where the policy logged: see offenders.js.
+    vm.onVerdict((event) => this.#offenders.note(event, { would: this.#shadow }));
+    return vm;
   }
 
   get interfaces() {
@@ -310,12 +315,17 @@ export class Firewall {
 
   // One sample of the counters, for the speeds. Called once a second.
   async sample() {
-    if (this.#vm) this.#rates.push(await this.stats(), Date.now());
-    else this.#rates.reset();
+    if (!this.#vm) return this.#rates.reset();
+    this.#rates.push(await this.stats(), Date.now());
   }
 
   get rates() {
     return this.#rates;
+  }
+
+  // The sources the policies stopped, of those they logged.
+  get offenders() {
+    return this.#offenders.list();
   }
 
   // Attached to nothing, there is nothing to count.

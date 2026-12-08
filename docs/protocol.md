@@ -46,6 +46,7 @@ A header line, ending in a newline:
 | `knobs` | `<0\|1>` | a policy's knobs |
 | `knob-set` | `<0\|1> <knob> <value>` | set one |
 | `knob-unset` | `<0\|1> <knob>` | back to its default |
+| `offenders` | | the sources the policies stopped, the most recent first: only of packets a policy called `log()` for, kept in memory, at most 1024 |
 | `saved` | | the firewall's state, as a module to keep |
 
 ### Sources

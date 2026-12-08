@@ -27,6 +27,7 @@
  *   knobs                       a policy's knobs and what each holds
  *   knob-set <knob> <value>     set one, for that policy
  *   knob-unset <knob>           back to the policy's default
+ *   offenders                   the sources the policies stopped, of those they logged
  *   saved                       the firewall's state, as a module to keep
  *
  * A place is the default, the chain run first, or a route
@@ -153,6 +154,8 @@ export const commands = {
       data: { attached, stats: await firewall.stats(), speeds: rates.speeds(), ruleSpeeds: rates.ruleSpeeds(), window: rates.seconds },
     };
   },
+
+  offenders: (firewall) => ({ view: "offenders", ok: true, data: { offenders: firewall.offenders } }),
 
   // Where the firewall's state is saved, and the module to save there.
   saved: (firewall, _request, state) => ({

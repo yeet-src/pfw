@@ -34,10 +34,12 @@
 #   pfw clear PLACE            only what is there; the other policies go on
 #   pfw shadow                 dry run: verdicts are counted, nothing is blocked
 #   pfw enforce                shadow mode off: verdicts are real again
+#   pfw offenders              the addresses the policies stopped, of the packets they log()
 #   pfw apply POLICY --confirm [TIME]   the same, on trial: undone after TIME (10m)
 #   pfw enforce --confirm [TIME]           unless `pfw confirm` comes first
 #   pfw confirm                keep what is on trial
 #   pfw rollback               undo the trial now; with none, back to the policy before
+#   pfw save                   keep what was changed from the control page across a restart
 #
 #   pfw knob ls [POLICY]               a policy's knobs, and what each holds
 #   pfw knob set [POLICY] NAME VALUE   set one, for that policy
@@ -219,9 +221,11 @@ help() {
 	row name 'pfw clear PLACE' 'only what is there; the other policies go on'
 	row name 'pfw shadow' 'dry run: verdicts are counted, nothing is blocked'
 	row name 'pfw enforce' 'shadow mode off: verdicts are real again'
+	row name 'pfw offenders' 'the addresses the policies stopped, of the packets they log()'
 	row name '  --confirm [TIME]' 'apply or enforce on trial: undone after TIME (10m) unless confirmed'
 	row name 'pfw confirm' 'keep what is on trial'
 	row name 'pfw rollback' 'undo the trial now; with none, back to the policy before'
+	row name 'pfw save' 'keep what was changed from the control page across a restart'
 	say
 	say "$(label 'knobs')  $(note 'values a policy reads, like a port; without POLICY, the one in place that has the knob')"
 	row name 'pfw knob ls [POLICY]' "a policy's knobs, and what each holds"
@@ -692,16 +696,32 @@ save() {
 
 	# A here-document, not a pipe: a pipe would run `ask` in a subshell and
 	# lose its reply.
-	ask plain <<-'ASK' || {
-		@plain saved
-	ASK
+	# Asked again when the answer is lost or cut short, which a large state
+	# makes likelier (see `dial`): asking changes nothing, and half a module
+	# written would be a firewall that starts with no state at all.
+	tries=0 target='' module=''
+	while [ "$tries" -lt 5 ]; do
+		tries=$((tries + 1))
+		dial <<-'ASK' || continue
+			@plain saved
+		ASK
+		case $reply in
+		"ok
+"*'};') ;;
+		*) continue ;;
+		esac
+		reply=${reply#*"
+"}
+		target=${reply%%"
+"*}
+		module=${reply#*"
+"}
+		break
+	done
+	[ -n "$module" ] || {
 		caution "not saved: the service did not hand back its state"
 		return
 	}
-	target=${reply%%"
-"*}
-	module=${reply#*"
-"}
 
 	as_owner=''
 	parent=$(dirname "$target")
@@ -1671,6 +1691,10 @@ status)
 	[ $# -eq 0 ] || usage
 	printf '@%s status\n' "$format" | send
 	;;
+offenders)
+	[ $# -eq 0 ] || usage
+	printf '@%s offenders\n' "$format" | send
+	;;
 metrics)
 	[ $# -eq 0 ] || usage
 	# On a terminal, the metrics app: the service's /ui route beside /ctl.
@@ -1714,6 +1738,11 @@ enforce)
 confirm | rollback)
 	[ $# -eq 0 ] || usage
 	change "$verb"
+	;;
+save)
+	# What was changed from the control page is kept from here on.
+	[ $# -eq 0 ] || usage
+	save
 	;;
 logs)
 	[ $# -eq 0 ] || usage
