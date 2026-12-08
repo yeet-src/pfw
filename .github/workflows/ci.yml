@@ -166,6 +166,11 @@ jobs:
           systemctl is-active yeetd
           yeet version
 
+      # The control page (web/) is built with Node; the rest needs none.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Build
         run: make
 

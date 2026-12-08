@@ -1,4 +1,4 @@
-# The pfw service, four units.
+# The pfw service, four units and a page.
 #
 #   keeper  (eager) holds the firewall shared worker, and the XDP hook,
 #           policy and counters inside it, alive; it also serves `ctl`.
@@ -6,7 +6,9 @@
 #           request, streamed as the response body via the console portal.
 #   ui      (lazy, per-connection) is the metrics app: each viewer who dials
 #           /ui gets a terminal application of their own.
-#   gateway binds the address and mounts the three routes.
+#   gateway binds the address and mounts the three routes, and where it is
+#           turned on, at / the control page: files for a browser, which
+#           speaks to /ctl here and on the firewalls this one forwards to.
 #
 #   pfw up                           # apply this service, and start it
 #   curl http://127.0.0.1:9477/metrics  # the Prometheus scrape
@@ -45,6 +47,21 @@ description = "Prometheus text exposition of the firewall's counters"
 target = "keeper"
 portal = "ctl"
 description = "Control: status, interfaces, policy (see bin/pfw)"
+
+# The control page (web/): static files, built into dist/web. Off until this
+# is uncommented: turn it on on one machine, the one people open.
+#
+# [units.gateway.routes."/"]
+# static = "./web"
+#
+# That page controls this firewall, and every other firewall this machine
+# forwards a control route to: one route each, named /fw/NAME/ctl. The other
+# firewall has to listen where this machine can reach it and nobody else can,
+# such as its Tailscale address; see docs/security.md.
+#
+# [units.gateway.routes."/fw/web-2/ctl"]
+# upstream = "ws://100.64.0.2:9477/ctl"
+# description = "Control of the firewall on web-2"
 
 [units.gateway.routes."/ui"]
 target = "ui"

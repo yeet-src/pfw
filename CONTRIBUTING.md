@@ -63,6 +63,8 @@ Before you open a pull request:
 - `src/` is the service: JavaScript in yeet isolates. `src/fw/` is the
   firewall, `src/ctl/` the control commands and what they print,
   `src/ui/` the dashboard, `src/metrics/` the Prometheus page.
+- `web/` is the control page the service serves at `/`: a SvelteKit app,
+  built to static files. It is the one part that needs Node and npm.
 - What a command prints is rendered by the service
   (`src/ctl/render/`), so it can be unit-tested and every client shows the
   same thing.

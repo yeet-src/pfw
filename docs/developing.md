@@ -8,7 +8,7 @@ is the picture this fills in.
 On Linux. On macOS, inside the Lima VM (see the repository's `AGENTS.md`).
 
 ```sh
-make             # dist/: the four bundles, bin/vm.bpf.o and service.toml
+make             # dist/: the four bundles, the control page, bin/vm.bpf.o and service.toml
 make test        # unit tests under `yeet test`, and a syntax check of the shell scripts
 make up          # pfw up on dist/: create or update the service, and start it
 make down        # stop it
@@ -57,10 +57,53 @@ Switching between the two forces a rebuild, so `dist/` never mixes them.
 | `firewall.js` | the firewall shared worker, with pfw-core's compiler inside it |
 | `scrape.js` | the Prometheus scrape isolate |
 | `ui.js` | the metrics app |
+| `web/` | the control page: `index.html`, one script and one stylesheet |
 | `bin/vm.bpf.o` | the engine, from pfw-core |
 | `service.toml` | the service file |
 
 `yeet service import dist` needs nothing else from the tree.
+
+### The control page
+
+`web/` is a SvelteKit app, with Tailwind and shadcn-svelte, that the build
+turns into static files: `dist/web/`, which the gateway serves at `/` where
+`service.toml` has that route uncommented (it is off as shipped). It
+is the one part of the build that needs Node (22.17 or newer) and npm, and
+`make` runs `npm ci` in `web/` the first time.
+
+```sh
+cd web
+npm run dev                          # the page, reloading as you edit, against the firewall on this machine
+PFW_ADDR=127.0.0.1:9500 npm run dev  # or against another, such as the scratch one
+npm run check                        # svelte-check
+```
+
+The dev server passes every control route on to the firewall, so the page
+does there what it does when the service serves it. Every command is one
+WebSocket to a control route (`web/src/lib/ctl.ts`), and what it shows is
+`status`, `metrics` and `interfaces` asked again every two seconds.
+
+One page can control several firewalls. It reads the routes of the machine
+that serves it from `/.well-known/yeet/manifest.json`, and takes each route
+named `/fw/NAME/ctl` as the firewall NAME beside its own `/ctl`
+(`web/src/lib/fleet.svelte.ts`). Such a route is an `upstream` to the other
+firewall's `/ctl`; `service.toml` has one commented out, and one can be
+added to a running service:
+
+```sh
+yeet service mount pfw/gateway -L /fw/web-2/ctl -U ws://100.64.0.2:9477/ctl -d "Control of the firewall on web-2"
+```
+
+Its "Apply a policy" offers the policies in `policies/index.json` beside
+the page, which is what `pfw --json ls` prints, and reads the one chosen
+from `policies/src/REMOTE/PATH` (`web/src/lib/catalog.svelte.ts`). A fleet's
+deploy writes both; without them a policy is pasted or read from a file.
+
+With several, the page opens on all of them: their counters added together,
+a row each, and shadow, enforce and apply done on every one that answers.
+
+To add a shadcn-svelte component: `npx shadcn-svelte@latest add NAME`, which
+writes it under `web/src/lib/components/ui/`.
 
 ## Running a change
 
@@ -287,6 +330,11 @@ src/ctl/reply.js          a request run against the firewall, in the worker
 src/ctl/commands.js       the commands
 src/ctl/select.js         which policies a listing shows: remote, tag, severity, words
 src/ctl/render/           replies as text: palette, status, metrics, lists, bars
+
+web/                      the control page: SvelteKit, Tailwind and shadcn-svelte, built to static files
+web/src/lib/ctl.ts        the control protocol, from a browser
+web/src/lib/firewall.svelte.ts   the status and metrics, asked for every two seconds, and the commands
+web/src/lib/components/   the page's parts; ui/ is shadcn-svelte's own, as its CLI wrote it
 
 src/ui/main.jsx           the metrics app: status bar, tabs, keys and mouse
 src/ui/pages.jsx          its four pages: where each box goes, what a click means

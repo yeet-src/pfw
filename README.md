@@ -31,8 +31,8 @@ you what it let through and what it stopped.
 - **Several policies run at once.** One by default, others for a port, an
   address or an interface of their own, and a chain that every packet runs
   first.
-- **It tells you what it is doing**: a dashboard in your terminal, and
-  metrics for Prometheus.
+- **It tells you what it is doing**: a dashboard in your terminal, a page
+  in your browser to watch and change it from, and metrics for Prometheus.
 
 ## Install
 
