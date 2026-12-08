@@ -7,6 +7,7 @@
  *   a scrape (src/scrape.js)   asks for a telemetry snapshot
  *   a viewer (src/ui/main.jsx) asks for what the terminal app draws
  */
+import { READS } from "#/ctl/reads.js";
 import { answer } from "#/ctl/reply.js";
 import { Firewall } from "#/fw/firewall.js";
 import { resolveInterfaces } from "#/fw/interfaces.js";
@@ -17,7 +18,6 @@ import { CTL, FAILED, INIT, READY, REPLY, VIEW, message } from "#/worker/protoco
 const SAMPLE_MS = 1000;
 
 // The commands that only look. The rest are logged: `pfw logs` follows them.
-const READS = new Set(["status", "metrics", "interfaces", "check", "knobs", "saved", "offenders", "census"]);
 
 /* Comes up as the `pfw` command last left it: on the interfaces it was attached to,
  * enforcing the policy it had. With nothing saved it attaches to the
