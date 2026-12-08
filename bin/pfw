@@ -1020,7 +1020,7 @@ doctor() {
 
 	if source=$(service_source); then
 		missing=''
-		for part in index.js firewall.js scrape.js ui.js bin/vm.bpf.o service.toml; do
+		for part in index.js firewall.js scrape.js ui.js web/index.html bin/vm.bpf.o service.toml; do
 			[ -f "$source/$part" ] || missing="$missing $part"
 		done
 		if [ -z "$missing" ]; then good 'build' "$source"; else

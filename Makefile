@@ -29,7 +29,7 @@
 #
 # dist/ is the whole service: the keeper (index.js), the firewall worker
 # (firewall.js), the scrape isolate (scrape.js), the metrics app (ui.js),
-# bin/vm.bpf.o and service.toml sit side by side, so `yeet service import
+# the control page (web/), bin/vm.bpf.o and service.toml sit side by side, so `yeet service import
 # dist` needs nothing else from this tree.
 #
 # pfw-core is the firewall VM this service embeds. It is cloned from GitHub
@@ -66,12 +66,13 @@ VM_OBJECT := $(PFW_CORE_ABS)/bin/vm.bpf.o
 
 SOURCES := $(shell find src -type f \( -name '*.js' -o -name '*.jsx' \))
 
-all: dist/index.js dist/bin/vm.bpf.o dist/service.toml
+all: dist/index.js dist/web/index.html dist/bin/vm.bpf.o dist/service.toml
 	$(call done,$(NAME))
 	$(call artifact,dist/index.js)
 	$(call artifact,dist/firewall.js)
 	$(call artifact,dist/scrape.js)
 	$(call artifact,dist/ui.js)
+	$(call artifact,dist/web/index.html)
 	$(call artifact,dist/bin/vm.bpf.o)
 	$(call artifact,dist/service.toml)
 
@@ -121,6 +122,18 @@ bundle: dist/index.js
 dist/index.js: $(SOURCES) package.json $(PFW_CORE_ABS)/package.json $(CORE_STAMP) | node_modules/pfw-core toolchain
 	$(call step,bundle,$(BUNDLES),$(ESBUILD) $(ENTRIES) $(ESBUILD_FLAGS))
 
+# The control page: a SvelteKit app in web/, built to files the gateway's
+# static route serves at /. It is the one part of the build that needs Node
+# (22.17 or newer) and npm, and the registry the first time.
+NPM ?= npm
+WEB_SOURCES := $(shell find web/src web/static -type f 2>/dev/null) web/package.json web/vite.config.ts web/tsconfig.json web/components.json
+
+web/node_modules/.package-lock.json: web/package-lock.json
+	$(call step,npm,web/node_modules,$(NPM) --prefix web ci --no-audit --no-fund --loglevel=error)
+
+dist/web/index.html: $(WEB_SOURCES) web/node_modules/.package-lock.json
+	$(call step,web,dist/web,$(NPM) --prefix web run --silent build >/dev/null && rm -rf dist/web && mkdir -p dist && cp -R web/build dist/web)
+
 SCRIPTS := bin/pfw install.sh assets/embed.sh contrib/check.sh test/e2e.sh test/cli.sh test/scratch.sh
 
 test: node_modules/pfw-core
@@ -165,7 +178,7 @@ ZSH_COMPLETION  := share/zsh/site-functions/_pfw
 
 install: all
 	$(call step,install,$(BINDIR)/pfw,$(AS_OWNER) install -D -m 0755 bin/pfw $(BINDIR)/pfw)
-	$(call step,install,$(SHAREDIR),$(AS_OWNER) install -D -m 0644 -t $(SHAREDIR) $(BUNDLES) && $(AS_OWNER) install -D -m 0644 dist/bin/vm.bpf.o $(SHAREDIR)/bin/vm.bpf.o && $(AS_OWNER) install -D -m 0644 dist/service.toml $(SHAREDIR)/service.toml)
+	$(call step,install,$(SHAREDIR),$(AS_OWNER) install -D -m 0644 -t $(SHAREDIR) $(BUNDLES) && $(AS_OWNER) install -D -m 0644 dist/bin/vm.bpf.o $(SHAREDIR)/bin/vm.bpf.o && $(AS_OWNER) install -D -m 0644 dist/service.toml $(SHAREDIR)/service.toml && $(AS_OWNER) rm -rf $(SHAREDIR)/web && $(AS_OWNER) cp -R dist/web $(SHAREDIR)/web)
 	$(call step,install,completions,$(AS_OWNER) install -D -m 0644 completions/pfw.bash $(DESTDIR)$(PREFIX)/$(BASH_COMPLETION) && $(AS_OWNER) install -D -m 0644 completions/_pfw $(DESTDIR)$(PREFIX)/$(ZSH_COMPLETION))
 
 uninstall:
@@ -187,6 +200,7 @@ pkg: all
 	$(call step,pkg,$(PACKAGE),rm -rf $(STAGE) && mkdir -p $(STAGE)/bin $(STAGE)/share/$(NAME)/bin \
 		&& $(ESBUILD) $(ENTRIES) $(ESBUILD_FLAGS) --minify --outdir=$(STAGE)/share/$(NAME) \
 		&& cp dist/bin/vm.bpf.o $(STAGE)/share/$(NAME)/bin/ && cp dist/service.toml $(STAGE)/share/$(NAME)/ \
+		&& cp -R dist/web $(STAGE)/share/$(NAME)/web \
 		&& install -m 0755 bin/pfw $(STAGE)/bin/pfw \
 		&& install -D -m 0644 completions/pfw.bash $(STAGE)/$(BASH_COMPLETION) \
 		&& install -D -m 0644 completions/_pfw $(STAGE)/$(ZSH_COMPLETION) \
@@ -198,10 +212,10 @@ clean:
 	$(call status,clean,node_modules)
 	$(call status,clean,dist)
 	$(call status,clean,pkg)
-	$(Q)rm -rf node_modules dist pkg
+	$(Q)rm -rf node_modules dist pkg web/build web/.svelte-kit
 
 distclean: clean
 	$(call status,clean,.deps)
-	$(Q)rm -rf .deps
+	$(Q)rm -rf .deps web/node_modules
 
 .PHONY: all bundle test update distclean FORCE up down remove e2e scratch help install uninstall pkg clean

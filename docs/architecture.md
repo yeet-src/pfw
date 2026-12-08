@@ -234,6 +234,7 @@ Everything else it asks the service for.
 | `/metrics` | Prometheus text, one short-lived isolate a request |
 | `/ctl` | the control route, a WebSocket |
 | `/ui` | the dashboard, a terminal over a WebSocket |
+| `/` | the control page: files for a browser, which speaks to `/ctl` |
 | the command | `/usr/local/bin/pfw` |
 | the service's files | `/usr/local/share/pfw` |
 | saved state | `/var/lib/pfw/state.js` |

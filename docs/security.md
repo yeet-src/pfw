@@ -2,13 +2,15 @@
 
 ## pfw's port has no password
 
-pfw listens on one address, by default `127.0.0.1:9477`, and serves three
+pfw listens on one address, by default `127.0.0.1:9477`, and serves four
 things there:
 
 | path | what it is | what someone who reaches it can do |
 |---|---|---|
 | `/metrics` | Prometheus metrics | read your traffic counts, policy name and rule names |
 | `/ui` | the dashboard | the same, live |
+| `/` | the control page, for a browser, where `service.toml` turns it on | nothing by itself: it is files, and what it does it does through `/ctl` |
+| `/fw/NAME/ctl` | another firewall's control route, where you forward one | everything `/ctl` allows, on that firewall |
 | `/ctl` | the control route | **replace or remove your policy**, change interfaces, turn on shadow mode |
 
 None of them asks who you are. **Anyone who can reach the port controls the
@@ -55,6 +57,16 @@ that limits who reaches port 9477.
 
 There is no way today to open `/metrics` and keep `/ctl` closed: they share
 the address.
+
+### One page for several firewalls
+
+The machine that serves the control page can forward `/fw/NAME/ctl` to
+another firewall's `/ctl`. That firewall then has to listen on an address the
+serving machine reaches, not on loopback alone. Give it one only that machine
+can reach: an address on a private network such as Tailscale, with the
+network's access rules letting in the serving machine and nothing else.
+Whoever reaches the serving machine's port then controls every firewall it
+forwards to, so that port is the one to guard.
 
 ## What pfw needs to run
 
