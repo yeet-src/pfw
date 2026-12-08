@@ -239,6 +239,10 @@ Not tried:
 - **No install.** A machine is expected to have pfw already.
 - **A policy is compiled when it reaches the first machine**, not on the
   pull request.
+- **A listener is added with the firewall stopped.** The first deploy that
+  gives a machine the control page, or has it listen for the one that
+  serves it, stops its pfw for the some seconds yeet takes to add the
+  listener, and nothing is filtered meanwhile. Later deploys do not.
 - **Interfaces are not part of a trial.** An `attach` or `detach` a deploy
   made stays when the rest is rolled back.
 - **Going from shadow to enforce**, the policies change first and the trial

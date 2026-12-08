@@ -36,10 +36,34 @@
       bound() { printf '%s\n' "$tree" | sed -n "s|^.*─$1 web-server http://||p"; }
       routes() { printf '%s\n' "$tree" | awk -v at="─$1 web-server " '/ web-server / { on = index($0, at) > 0; next } / isolate / { on = 0 } on'; }
       # Opens the listener $1 at $2, or stops where it is bound elsewhere.
+      # yeet adds a unit only to a service that is down, so where it says so
+      # the firewall is stopped for the adding and started again: some seconds
+      # in which nothing is filtered. What it ran comes back with it.
       listener() {
         has=$(bound "$1")
         if [ -z "$has" ]; then
-          "$yeet" service unit add "$service/$1" --web-server "http://$2" >/dev/null
+          if ! refused=$("$yeet" service unit add "$service/$1" --web-server "http://$2" 2>&1); then
+            case $refused in
+            *'must be down'*) ;;
+            *)
+              printf '%s\n' "$refused" >&2
+              exit 1
+              ;;
+            esac
+            "$yeet" service stop "$service" >/dev/null
+            "$yeet" service unit add "$service/$1" --web-server "http://$2" >/dev/null || {
+              "$yeet" service start "$service" >/dev/null
+              exit 1
+            }
+            "$yeet" service start "$service" >/dev/null
+            # Until the firewall answers again: what follows asks things of it.
+            tries=0
+            until pfw status >/dev/null 2>&1; do
+              tries=$((tries + 1))
+              [ "$tries" -lt 30 ] || { echo "the firewall did not come back after the $1 listener was added: pfw doctor" >&2; exit 1; }
+              sleep 1
+            done
+          fi
           changed
         elif [ "$has" != "$2" ]; then
           echo "the $1 listener is on $has and $2 is wanted: with the firewall down (pfw down), run $yeet service unit remove $service/$1, then pfw up and deploy again" >&2
