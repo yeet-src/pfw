@@ -15,6 +15,27 @@
 #   pfw metrics                everything it has counted, and how fast: on a terminal,
 #                                 an app to explore it; piped, a page of text
 #
+#   pfw new DIR                a fleet: a repository that says what many firewalls run,
+#                                 deployed over SSH with Ansible (its README says how)
+#   pfw menuconfig [-T] [DIR]  set a fleet up from menus, making it first if it is not there:
+#                                 its machines, what each group runs, the remotes, and GitHub.
+#                                 Full-screen on a terminal, as the kernel's is; -T is text
+#   pfw hosts add NAME [USER@]ADDRESS[:PORT] [--group GROUP] [--tag TAG]... [--canary]
+#                              add a machine to the fleet, and its SSH host key
+#   pfw hosts ls [--tag TAG]   the fleet's machines, or the ones with a tag
+#   pfw hosts rm NAME          take one out
+#   pfw hosts tag TAG NAME...    mark machines, as prod or stage say: a deploy can be
+#   pfw hosts untag TAG NAME...  limited to a tag, and a tag can have settings of its own
+#   pfw hosts inventory tailscale [--tag TAG]
+#   pfw hosts inventory aws [--tag KEY=VALUE] [--region REGION] [--private]
+#                              what is out there, and which of it the fleet holds: changes nothing
+#   pfw hosts import tailscale [NAME...] [--tag TAG]
+#                              add the tailnet's Linux machines, as `tailscale status` lists them
+#   pfw hosts import aws [NAME...] [--tag KEY=VALUE] [--region REGION] [--private]
+#                              add the running EC2 instances, as the `aws` command lists them;
+#                                 both take --group GROUP, --user USER, --no-scan and --dry-run,
+#                                 and names or patterns ('nginx-*') to add only those
+#
 #   pfw interfaces             this machine's interfaces: which pfw is on, which to attach to
 #   pfw attach IFACE...        attach to these interfaces as well
 #   pfw detach IFACE...        let go of these interfaces
@@ -71,6 +92,7 @@
 # goes. TIME is a number and s, m or h, like 90s or 10m. What `attach`, `detach`, `apply`, `clear`, `shadow` and `knob` change is saved,
 # and a restart comes back to it.
 #
+#   -C DIR      the fleet `hosts` works in (default: the one this directory is in)
 #   --json      print the service's reply as JSON
 #   --color     color even when the output is not a terminal
 #   --no-color  never color (as NO_COLOR does)
@@ -141,9 +163,17 @@ YEET=$(setting yeet)
 
 # ---- output -----------------------------------------------------------------
 
-format='' wants_help='' wants_version=''
+format='' wants_help='' wants_version='' FLEET=''
 while [ $# -gt 0 ]; do
 	case $1 in
+	-C)
+		[ $# -ge 2 ] || {
+			printf 'pfw -C takes a directory\n' >&2
+			exit 2
+		}
+		FLEET=$2
+		shift
+		;;
 	--json) format=json ;;
 	--color) format=tty ;;
 	--no-color) format=plain ;;
@@ -200,6 +230,21 @@ help() {
 	row name 'pfw upgrade' 'move to the latest release'
 	row name 'pfw uninstall' 'remove pfw from this machine'
 	say
+	say "$(label 'a fleet')  $(note 'many firewalls, kept in a repository and deployed over SSH')"
+	row name 'pfw new DIR' 'make the repository: machines, what they run, the deploy'
+	row name 'pfw menuconfig [-T] [DIR]' 'set a fleet up from menus, full-screen; -T for lines of text'
+	row name 'pfw hosts add NAME ADDRESS' 'add a machine, as [USER@]ADDRESS[:PORT], and its SSH host key'
+	row name '  --group GROUP  --canary' 'the group that says what it runs; deployed to first'
+	row name '  --tag TAG' 'a mark of your own, such as prod: a deploy can be limited to it'
+	row name 'pfw hosts ls [--tag TAG]' 'the machines, or the ones with that tag'
+	row name 'pfw hosts rm NAME' 'take one out'
+	row name 'pfw hosts tag TAG NAME...' "tag machines; a name may be a pattern ('nginx-*')"
+	row name 'pfw hosts untag TAG NAME...' 'take the tag off them'
+	row name 'pfw hosts inventory tailscale' "the tailnet's Linux machines, and which the fleet holds"
+	row name 'pfw hosts inventory aws' 'the running EC2 instances, the same way'
+	row name 'pfw hosts import tailscale [NAME...]' "add them: all, the ones named ('nginx-*'), or --tag TAG"
+	row name 'pfw hosts import aws [NAME...]' 'add them; --tag KEY=VALUE, --region, --private'
+	say
 	say "$(label 'interfaces')"
 	row name 'pfw interfaces' 'this machine'\''s interfaces: which pfw is on, which to attach to'
 	row name 'pfw attach IFACE...' 'attach to these as well'
@@ -253,6 +298,7 @@ help() {
 	row value 'TIME' 'a number and s, m or h: 90s, 10m, 1h'
 	say
 	say "$(label 'options')"
+	row value '-C DIR' 'the fleet hosts works in (default: the one this directory is in)'
 	row value '--json' "print the service's reply as JSON"
 	row value '--color' 'color even when the output is not a terminal'
 	row value '--no-color' 'never color, as NO_COLOR does'
@@ -291,7 +337,7 @@ find_yeet() {
 }
 # The commands that say what is wrong, or need no service, run without one.
 [ "${1:-}" = __complete ] || [ -n "$YEET" ] || YEET=$(find_yeet) || case ${1:-} in
-doctor | help | version | config | remote | uninstall | '') YEET='' ;;
+doctor | help | version | config | remote | uninstall | new | hosts | menuconfig | '') YEET='' ;;
 *) die "no runnable yeet on PATH: pfw doctor says what else is missing" ;;
 esac
 
@@ -1481,12 +1527,20 @@ enforcing_knobs() {
 
 __complete() {
 	while :; do
-		case ${1:-} in --json | --color | --no-color) shift ;; *) break ;; esac
+		case ${1:-} in
+		--json | --color | --no-color) shift ;;
+		-C)
+			FLEET=${2:-}
+			shift
+			[ $# -eq 0 ] || shift
+			;;
+		*) break ;;
+		esac
 	done
 	if [ $# -le 1 ]; then
 		offer up down restart status doctor setup logs metrics upgrade uninstall \
-			interfaces attach detach remote pull ls apply clear shadow enforce \
-			confirm rollback knob config version help --json --color --no-color --help --version
+			interfaces attach detach remote pull ls apply clear shadow enforce offenders \
+			confirm rollback save knob config new hosts menuconfig version help -C --json --color --no-color --help --version
 		return
 	fi
 	verb=$1
@@ -1495,6 +1549,30 @@ __complete() {
 	[ $# -ge 2 ] || prev=''
 
 	case $verb in
+	hosts)
+		fleet=$(fleet_dir 2>/dev/null) || fleet=''
+		if [ $# -le 1 ]; then
+			offer add ls rm tag untag inventory import
+		elif { [ "$1" = import ] || [ "$1" = inventory ]; } && [ $# -le 2 ]; then
+			offer tailscale aws
+		elif [ "$1" = inventory ]; then
+			case $prev in --tag | --region) ;; *) offer --tag $([ "$2" != aws ] || printf '%s\n' --region --private) ;; esac
+		elif [ -n "$fleet" ]; then
+			case $1 in
+			import)
+				case $prev in
+				-g | --group) fleet_groups ;;
+				--tag | --region | --user) ;;
+				*) offer --tag --group --user --no-scan --dry-run $([ "$2" != aws ] || printf '%s\n' --region --private) ;;
+				esac
+				;;
+			rm) [ $# -gt 2 ] || host_names ;;
+			ls) case $prev in -t | --tag) fleet_tags ;; *) offer --tag ;; esac ;;
+			tag | untag) if [ $# -le 2 ]; then fleet_tags; else host_names; fi ;;
+			add) case $prev in -g | --group) fleet_groups ;; -t | --tag) fleet_tags ;; *) offer --group --tag --canary --no-scan ;; esac ;;
+			esac
+		fi
+		;;
 	attach) offer_interfaces ;;
 	detach) from_service attached ;;
 	pull) offer_remotes ;;
@@ -1565,6 +1643,1394 @@ __complete() {
 	esac
 }
 
+# ---- a fleet ----------------------------------------------------------------
+
+# A fleet is a repository that says what many firewalls run, deployed over
+# SSH with Ansible (contrib/ops). `new` makes one and `hosts` keeps its list
+# of machines, a file each under inventory/. Neither asks a firewall anything.
+
+# The template `new` copies: beside the source, or installed.
+fleet_template() {
+	self=$(command -v -- "$0") && here=$(cd "$(dirname "$self")" && pwd) || return 1
+	for candidate in "$here/../contrib/ops" "$here/../share/pfw/ops"; do
+		if [ -f "$candidate/playbooks/deploy.yml" ]; then
+			(cd "$candidate" && pwd)
+			return
+		fi
+	done
+	return 1
+}
+
+new_fleet() {
+	[ $# -eq 1 ] || usage
+	case $1 in -*) usage ;; esac
+	template=$(fleet_template) || die "the fleet template is not beside pfw: run the installer again"
+	[ ! -e "$1" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ] || die "$1 is there already, and not empty"
+
+	mkdir -p "$1"
+	cp -R "$template/." "$1/"
+	git -C "$1" init --quiet
+	# The branch your git starts a repository on; the deploy workflow takes main or master.
+	git -C "$1" symbolic-ref HEAD "refs/heads/$(git config --get init.defaultBranch || printf main)"
+
+	say "$(ok '✔') $(label 'a fleet at') $(value "$1")"
+	say "  $(note "pfw -C $1 hosts add NAME [USER@]ADDRESS --group edge")  add a machine"
+	say "  $(note 'inventory/group_vars/edge.yml')  what the edge group runs"
+	say "  $(note 'README.md')  the deploy, and what GitHub needs"
+}
+
+# The fleet `hosts` works in: -C's, else the one this directory is in.
+fleet_dir() {
+	dir=${FLEET:-$PWD}
+	while :; do
+		if [ -f "$dir/playbooks/deploy.yml" ] && [ -d "$dir/inventory" ]; then
+			(cd "$dir" && pwd)
+			return
+		fi
+		[ -z "$FLEET" ] && [ "$dir" != / ] || return 1
+		dir=$(dirname "$dir")
+	done
+}
+
+# A host's file holds its group first, then what SSH needs.
+host_names() {
+	for each in "$fleet"/inventory/*.yml; do
+		[ -f "$each" ] || continue
+		basename "$each" .yml
+	done
+}
+host_group() { sed -n '/^[A-Za-z_][A-Za-z0-9_]*:$/{s/:$//;p;q;}' "$fleet/inventory/$1.yml"; }
+host_field() { sed -n "s/^      $2: *//p" "$fleet/inventory/$1.yml" | head -n 1; }
+# The groups after the first are its tags: `canary`, and any it was given.
+host_tags() { sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\):$/\1/p' "$fleet/inventory/$1.yml" | sed 1d; }
+host_tagged() { host_tags "$1" | grep -qx "$2"; }
+# As SSH is told: [USER@]ADDRESS[:PORT].
+host_where() {
+	user=$(host_field "$1" ansible_user) port=$(host_field "$1" ansible_port)
+	printf '%s%s%s\n' "${user:+$user@}" "$(host_field "$1" ansible_host)" "${port:+:$port}"
+}
+# As known_hosts names it.
+host_key_name() {
+	port=$(host_field "$1" ansible_port)
+	if [ -n "$port" ] && [ "$port" != 22 ]; then printf '[%s]:%s\n' "$(host_field "$1" ansible_host)" "$port"; else host_field "$1" ansible_host; fi
+}
+# Every tag a host has, and every group a host is in, once each.
+fleet_tags() { for each in $(host_names); do host_tags "$each"; done | sort -u; }
+fleet_host_groups() { for each in $(host_names); do host_group "$each"; done | sort -u; }
+# The groups a host can be put in: the ones with a file that says what they
+# run. A tag may have such a file too, and is not one of them.
+fleet_groups() {
+	tags=$(fleet_tags)
+	for each in "$fleet"/inventory/group_vars/*.yml; do
+		[ -f "$each" ] || continue
+		each=$(basename "$each" .yml)
+		[ "$each" = all ] || printf '%s\n' "$tags" | grep -qx "$each" || printf '%s\n' "$each"
+	done
+}
+
+# A tag is a group of Ansible's, so it is named as one, and is not a group
+# that says what hosts run: a host tagged with one would run that as well.
+check_tag() {
+	case $1 in '' | *[!A-Za-z0-9_]* | [0-9]*) die "a tag is letters, digits and underscore: ${1:-none was given}" ;; esac
+	case $1 in all | ungrouped) die "$1 is a name Ansible keeps for itself" ;; esac
+	! fleet_host_groups | grep -qx "$1" || die "$1 is a group hosts are in, so it cannot be a tag as well"
+}
+tag_host() { printf '%s:\n  hosts:\n    %s:\n' "$2" "$1" >>"$fleet/inventory/$1.yml"; }
+untag_host() {
+	kept=$(mktemp)
+	awk -v tag="$2:" '$0 == tag { skip = 3 } skip > 0 { skip--; next } { print }' "$fleet/inventory/$1.yml" >"$kept"
+	mv "$kept" "$fleet/inventory/$1.yml"
+}
+
+# The group of a host that names none: the fleet's one group.
+only_group() {
+	groups=$(fleet_groups)
+	case $(printf '%s\n' "$groups" | grep -c .) in
+	1) printf '%s\n' "$groups" ;;
+	*) die "say which group: --group GROUP (there are: $(printf '%s' "$groups" | tr '\n' ' '))" ;;
+	esac
+}
+
+hosts_add() {
+	new='' where='' group='' tags='' scan=1
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-g | --group)
+			[ $# -ge 2 ] || usage
+			group=$2
+			shift
+			;;
+		--group=*) group=${1#*=} ;;
+		-t | --tag)
+			[ $# -ge 2 ] || usage
+			tags="$tags $(printf '%s' "$2" | tr ',' ' ')"
+			shift
+			;;
+		--tag=*) tags="$tags $(printf '%s' "${1#*=}" | tr ',' ' ')" ;;
+		--canary) tags="$tags canary" ;;
+		--no-scan) scan='' ;;
+		-*) die "pfw hosts add takes --group GROUP, --tag TAG, --canary and --no-scan" ;;
+		*) if [ -z "$new" ]; then new=$1; elif [ -z "$where" ]; then where=$1; else usage; fi ;;
+		esac
+		shift
+	done
+	[ -n "$new" ] && [ -n "$where" ] || usage
+
+	case $new in *[!A-Za-z0-9._-]* | .* | -*) die "a host's name is letters, digits, dot, dash and underscore: $new" ;; esac
+	case $new in all | canary | ungrouped | localhost) die "$new is a name Ansible keeps for itself" ;; esac
+	[ ! -e "$fleet/inventory/$new.yml" ] || die "there is already a host named $new"
+
+	user='' port=''
+	case $where in *@*) user=${where%%@*} where=${where#*@} ;; esac
+	# One colon is a port. More are an IPv6 address, which has none here.
+	case $where in *:*:*) ;; *:*) port=${where##*:} where=${where%:*} ;; esac
+	case $port in *[!0-9]*) die "a port is a number: $port is not one" ;; esac
+	case $where in '' | *[!A-Za-z0-9.:_-]*) die "an address is a name or an IP, as [USER@]ADDRESS[:PORT]: ${where:-none was given}" ;; esac
+
+	[ -n "$group" ] || group=$(only_group) || exit 1
+	case $group in *[!A-Za-z0-9_]* | [0-9]*) die "a group's name is letters, digits and underscore: $group" ;; esac
+	case $group in all | canary | ungrouped) die "$group is a name the fleet keeps for itself" ;; esac
+	! fleet_tags | grep -qx "$group" || die "$group is a tag hosts have, so it cannot be a group as well"
+	tags=$(printf '%s\n' $tags | grep . | awk '!seen[$0]++' || true)
+	for tag in $tags; do
+		[ "$tag" != "$group" ] || die "$tag is the group it is in, so it cannot be a tag as well"
+		check_tag "$tag"
+	done
+
+	{
+		printf '%s:\n  hosts:\n    %s:\n      ansible_host: %s\n' "$group" "$new" "$where"
+		[ -z "$user" ] || printf '      ansible_user: %s\n' "$user"
+		[ -z "$port" ] || printf '      ansible_port: %s\n' "$port"
+	} >"$fleet/inventory/$new.yml"
+	for tag in $tags; do tag_host "$new" "$tag"; done
+	say "$(ok '✔') $(name "$new") $(label '=') $(value "$(host_where "$new")")  $(note "in $group$(tags_said "$new")")"
+
+	if [ ! -f "$fleet/inventory/group_vars/$group.yml" ]; then
+		mkdir -p "$fleet/inventory/group_vars"
+		printf '# What the %s group runs: see the README. Nothing yet, and only rehearsing.\npfw_shadow: true\n' "$group" >"$fleet/inventory/group_vars/$group.yml"
+		say "$(ok '✔') $(label 'a new group:') $(value "inventory/group_vars/$group.yml")  $(note 'say what it runs there')"
+	fi
+
+	# The deploy refuses a machine whose key is not in known_hosts.
+	[ -n "$scan" ] || return 0
+	keys=$(ssh-keyscan -T 5 ${port:+-p "$port"} "$where" 2>/dev/null) || keys=''
+	if [ -n "$keys" ]; then
+		printf '%s\n' "$keys" >>"$fleet/known_hosts"
+		say "$(ok '✔') $(label 'its SSH host key is in') $(value known_hosts)  $(note 'check it is the one you expect')"
+	else
+		caution "$where gave no SSH host key: before a deploy, ssh-keyscan ${port:+-p $port }$where >> known_hosts"
+	fi
+}
+
+# A host's tags as a person reads them: ", a canary", "  #prod #web".
+tags_said() {
+	! host_tagged "$1" canary || printf ', a canary'
+	others=$(host_tags "$1" | grep -vx canary | sed 's/^/#/' | tr '\n' ' ' | sed 's/ $//')
+	[ -z "$others" ] || printf '  %s' "$others"
+}
+
+# `tag TAG NAME...` and `untag TAG NAME...`: a name may be a pattern.
+hosts_tag() {
+	doing=$1
+	shift
+	[ $# -ge 2 ] || usage
+	tag=$1
+	shift
+	[ "$doing" = untag ] || check_tag "$tag"
+
+	only="$*" matched=0
+	for each in $(host_names); do
+		asked_for "$each" || continue
+		matched=$((matched + 1))
+		if [ "$doing" = tag ]; then
+			if host_tagged "$each" "$tag"; then
+				say "$(note "$each is tagged $tag already")"
+			else
+				tag_host "$each" "$tag"
+				say "$(ok '✔') $(name "$each") $(label 'tagged') $(value "$tag")"
+			fi
+		elif host_tagged "$each" "$tag"; then
+			untag_host "$each" "$tag"
+			say "$(ok '✔') $(name "$each") $(label 'no longer tagged') $(value "$tag")"
+		else
+			say "$(note "$each is not tagged $tag")"
+		fi
+	done
+	[ "$matched" -gt 0 ] || die "no host is named $only: pfw hosts ls"
+}
+
+hosts_rm() {
+	[ $# -eq 1 ] || usage
+	[ -f "$fleet/inventory/$1.yml" ] || die "no such host: $1"
+	[ ! -s "$fleet/known_hosts" ] || {
+		ssh-keygen -q -f "$fleet/known_hosts" -R "$(host_key_name "$1")" >/dev/null 2>&1 || true
+		rm -f "$fleet/known_hosts.old"
+	}
+	rm -f "$fleet/inventory/$1.yml"
+	say "$(ok '✔') $(label 'removed') $(name "$1")"
+}
+
+# Three columns, measured first so they line up.
+hosts_ls() {
+	with=''
+	case ${1:-} in
+	-t | --tag)
+		[ $# -eq 2 ] || usage
+		with=$2
+		;;
+	--tag=*) with=${1#*=} ;;
+	'') ;;
+	*) die "pfw hosts ls takes --tag TAG" ;;
+	esac
+	[ -n "$(host_names)" ] || {
+		say "$(warn 'no hosts: pfw hosts add NAME [USER@]ADDRESS')"
+		return
+	}
+	listed=$(for each in $(host_names); do [ -z "$with" ] || host_tagged "$each" "$with" || continue; printf '%s\n' "$each"; done)
+	[ -n "$listed" ] || {
+		say "$(warn "no host is tagged $with")"
+		return
+	}
+	wide_name=0 wide_where=0
+	for each in $listed; do
+		at=$(host_where "$each")
+		[ "${#each}" -le "$wide_name" ] || wide_name=${#each}
+		[ "${#at}" -le "$wide_where" ] || wide_where=${#at}
+	done
+	for each in $listed; do
+		at=$(host_where "$each")
+		printf '  %s%*s  %s%*s  %s\n' \
+			"$(name "$each")" "$((wide_name - ${#each}))" '' \
+			"$(value "$at")" "$((wide_where - ${#at}))" '' \
+			"$(note "$(host_group "$each")$(tags_said "$each")")"
+	done
+}
+
+# What a tailnet or an AWS account has, a machine a line: NAME, ADDRESS and
+# a word about it, with tabs between.
+# Each asks the tool the person already uses, with the access it already has.
+
+# The Linux machines of the tailnet, this one included, by the name Tailscale
+# knows each by, at its MagicDNS name.
+found_tailscale() {
+	command -v tailscale >/dev/null 2>&1 || die "tailscale is not installed here"
+	command -v jq >/dev/null 2>&1 || die "importing from tailscale needs jq, to read what it lists"
+	status=$(tailscale status --json 2>/dev/null) || die "tailscale did not answer: is it running, and logged in?"
+	printf '%s\n' "$status" | jq -r --arg tag "${1:+tag:${1#tag:}}" '
+		[.Self] + [.Peer[]?] | .[]
+		| select(.OS == "linux")
+		| select($tag == "" or ((.Tags // []) | index($tag)))
+		| ((.DNSName // "") | rtrimstr(".")) as $dns
+		# The name Tailscale gives a machine is its own; two may share a hostname.
+		| [(if $dns != "" then ($dns | split(".")[0]) else .HostName end),
+		   (if $dns != "" then $dns else (.TailscaleIPs[0] // "") end),
+		   ([((.Tags // []) | map(ltrimstr("tag:")) | join(",")), (if .Online == false then "offline" else "" end)] | map(select(. != "")) | join(", "))]
+		| @tsv'
+}
+
+# The running EC2 instances, by Name tag, at the public address unless told.
+found_aws() {
+	command -v aws >/dev/null 2>&1 || die "the aws command is not installed here"
+	listed=$(aws ec2 describe-instances ${2:+--region "$2"} \
+		--filters Name=instance-state-name,Values=running ${1:+"Name=tag:${1%%=*},Values=${1#*=}"} \
+		--query 'Reservations[].Instances[].[InstanceId, Tags[?Key==`Name`]|[0].Value, PublicIpAddress, PrivateIpAddress]' \
+		--output text 2>&1) || die "aws did not list the instances: $(printf '%s\n' "$listed" | tail -n 1)"
+	printf '%s\n' "$listed" | while IFS=$TAB read -r id named public private; do
+		[ -n "$id" ] || continue
+		[ "$named" != None ] || named=$id
+		if [ -n "$3" ] || [ "$public" = None ]; then at=$private; else at=$public; fi
+		[ "$at" = None ] || printf '%s\t%s\t%s\n' "$named" "$at" "$id"
+	done
+}
+
+# A name as a file can hold it: lower case, and a dash for the rest.
+host_name_of() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9._-' '-'; }
+
+# Whether NAME is one asked for: $only holds names and patterns ("nginx-*"),
+# and with none every name is.
+asked_for() {
+	[ -n "$only" ] || return 0
+	set -f
+	for pattern in $only; do
+		set +f
+		# shellcheck disable=SC2254
+		case $1 in $pattern) return 0 ;; esac
+	done
+	set +f
+	return 1
+}
+
+# The machines in FILE under the names the fleet would hold them by, and only
+# the ones asked for.
+narrow() {
+	kept=$(mktemp)
+	while IFS=$TAB read -r named at about; do
+		named=$(host_name_of "$named")
+		! asked_for "$named" || printf '%s\t%s\t%s\n' "$named" "$at" "$about"
+	done <"$1" >"$kept"
+	mv "$kept" "$1"
+}
+
+# What is out there: the machines a tailnet or an AWS account has, and which
+# of them the fleet already holds. It changes nothing, and needs no fleet.
+inventory() {
+	from=${1:-}
+	[ $# -eq 0 ] || shift
+	case $from in tailscale | aws) ;; *) die "pfw hosts inventory takes tailscale or aws" ;; esac
+
+	tag='' region='' private='' only=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--tag | --region)
+			[ $# -ge 2 ] || usage
+			eval "${1#--}=\$2"
+			shift
+			;;
+		--private) private=1 ;;
+		-*) die "pfw hosts inventory $from takes names, --tag$([ "$from" != aws ] || printf ', --region REGION and --private')" ;;
+		*) only="$only $1" ;;
+		esac
+		shift
+	done
+	if [ "$from" = aws ]; then
+		case $tag in '' | *=*) ;; *) die "an AWS tag is KEY=VALUE: $tag is not one" ;; esac
+	else
+		[ -z "$region$private" ] || die "--region and --private go with aws"
+	fi
+	fleet=$(fleet_dir 2>/dev/null) || fleet=''
+
+	found=$(mktemp)
+	if [ "$from" = aws ]; then found_aws "$tag" "$region" "$private" >"$found"; else found_tailscale "$tag" >"$found"; fi || {
+		rm -f "$found"
+		exit 1
+	}
+	narrow "$found"
+	[ -s "$found" ] || {
+		rm -f "$found"
+		say "$(warn "no machines: $from lists none${tag:+ with $tag}${only:+ named$only}")"
+		return
+	}
+
+	wide_name=0 wide_where=0
+	while IFS=$TAB read -r named at about; do
+		[ "${#named}" -le "$wide_name" ] || wide_name=${#named}
+		[ "${#at}" -le "$wide_where" ] || wide_where=${#at}
+	done <"$found"
+	new=0
+	while IFS=$TAB read -r named at about; do
+		if [ -n "$fleet" ] && [ -e "$fleet/inventory/$named.yml" ]; then
+			held=$(ok "in the fleet, in $(host_group "$named")")
+		else
+			held='' new=$((new + 1))
+		fi
+		printf '  %s%*s  %s%*s  %s\n' \
+			"$(name "$named")" "$((wide_name - ${#named}))" '' \
+			"$(value "$at")" "$((wide_where - ${#at}))" '' \
+			"$(note "$about")${about:+${held:+  }}$held"
+	done <"$found"
+	rm -f "$found"
+	[ -z "$fleet" ] || [ "$new" -eq 0 ] || say "$(note "$new not in the fleet: pfw hosts import $from${tag:+ --tag $tag}$only adds them")"
+}
+
+hosts_import() {
+	from=${1:-}
+	[ $# -eq 0 ] || shift
+	case $from in tailscale | aws) ;; *) die "pfw hosts import takes tailscale or aws" ;; esac
+
+	tag='' region='' private='' group='' user='' scan=1 dry='' only=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-g | --group | --tag | --region | --user)
+			[ $# -ge 2 ] || usage
+			eval "$(printf '%s' "${1#--}" | sed 's/^-g$/group/')=\$2"
+			shift
+			;;
+		--private) private=1 ;;
+		--no-scan) scan='' ;;
+		--dry-run) dry=1 ;;
+		[!-]*) only="$only $1" ;;
+		-*) die "pfw hosts import $from takes names, --tag, --group GROUP, --user USER, --no-scan and --dry-run$([ "$from" != aws ] || printf ', and --region REGION and --private')" ;;
+		esac
+		shift
+	done
+	if [ "$from" = aws ]; then
+		case $tag in '' | *=*) ;; *) die "an AWS tag is KEY=VALUE: $tag is not one" ;; esac
+	else
+		[ -z "$region$private" ] || die "--region and --private go with aws"
+	fi
+	[ -n "$group" ] || group=$(only_group) || exit 1
+
+	found=$(mktemp)
+	if [ "$from" = aws ]; then found_aws "$tag" "$region" "$private" >"$found"; else found_tailscale "$tag" >"$found"; fi || {
+		rm -f "$found"
+		exit 1
+	}
+
+	narrow "$found"
+	[ -s "$found" ] || [ -z "$only" ] || {
+		rm -f "$found"
+		die "$from lists no machine named$only: pfw hosts inventory $from shows the names"
+	}
+
+	added=0 skipped=0 failed=0
+	# On descriptor 3: what adds a host may read the terminal.
+	while IFS=$TAB read -r named at about <&3; do
+		[ -n "$named" ] && [ -n "$at" ] || continue
+		if [ -e "$fleet/inventory/$named.yml" ]; then
+			skipped=$((skipped + 1))
+		elif [ -n "$dry" ]; then
+			say "$(warn '▲') $(label 'would add') $(name "$named") $(label '=') $(value "${user:+$user@}$at")  $(note "in $group")"
+			added=$((added + 1))
+		elif (hosts_add "$named" "${user:+$user@}$at" --group "$group" $([ -n "$scan" ] || printf '%s' --no-scan)); then
+			added=$((added + 1))
+		else
+			failed=$((failed + 1))
+		fi
+	done 3<"$found"
+	rm -f "$found"
+
+	say "$(if [ "$failed" -eq 0 ]; then ok '✔'; else bad '✘'; fi) $(label "$from:") $(value "$added") $(label "$(if [ -n "$dry" ]; then printf 'to add'; else printf 'added'; fi),") $(value "$skipped") $(label 'already here')$([ "$failed" -eq 0 ] || printf ', %s' "$(bad "$failed not added")")"
+	[ "$failed" -eq 0 ]
+}
+
+hosts() {
+	action=${1:-ls}
+	[ $# -eq 0 ] || shift
+	# What is out there can be listed from anywhere; the rest is the fleet's.
+	if [ "$action" = inventory ]; then
+		inventory "$@"
+		return
+	fi
+	fleet=$(fleet_dir) || die "${FLEET:-this directory} is not a fleet: pfw new DIR makes one, and pfw -C DIR hosts works in it"
+	case $action in
+	add) hosts_add "$@" ;;
+	ls) hosts_ls "$@" ;;
+	rm) hosts_rm "$@" ;;
+	tag | untag) hosts_tag "$action" "$@" ;;
+	import) hosts_import "$@" || exit 1 ;;
+	*) die "no such hosts command: $action (add, ls, rm, tag, untag, inventory, import)" ;;
+	esac
+}
+
+# ---- menuconfig -------------------------------------------------------------
+
+# A fleet set up from menus: its machines, what each group runs, the
+# repositories policies come from, and what GitHub needs to deploy it. Every
+# answer is written to the fleet's files as it is given, where git shows it
+# and git undoes it.
+#
+# On a terminal the menus are full-screen, as the kernel's menuconfig is,
+# drawn by `dialog` or `whiptail`: $ui names the one. With -T, or with
+# neither, or with no terminal, they are lines of text and answers read a
+# line at a time, which a script can give.
+#
+# A menu is built by `heading`, then `item` and `info` for its rows, then
+# `choose`, which leaves the row chosen in $answer. Full-screen, what the
+# commands in between print is kept in $notes and shown before the next
+# menu: the screen belongs to the menus.
+#
+# A row reads as the kernel's does, by its kind: `menu` leads on with --->,
+# `flag` is [*] or [ ] and Enter turns it, `value` is (what it holds) and
+# Enter asks for another, and a row of no kind is something done.
+ui='' notes='' m_items='' m_title='' m_about='' box_pid='' box_again=''
+MAIN='pfw fleet configuration'
+LEGEND='Arrow keys move and Enter selects.  ---> leads to a menu, [*] is on
+and [ ] is off, (...) is a value to change.  Escape twice goes back.'
+
+heading() {
+	m_title=$1 m_about=${2:-}
+	if [ -n "$ui" ]; then : >"$m_items"; else printf '\n%s  %s\n' "$(name "$1")" "$(note "$m_about")"; fi
+}
+row() {
+	case ${3:-} in
+	menu) printf '    %s%s  --->' "$1" "${2:+ ($2)}" ;;
+	flag) printf '[%s] %s' "$([ "$2" = true ] && printf '*' || printf ' ')" "$1" ;;
+	value) printf '(%s) %s' "$2" "$1" ;;
+	*) printf '    %s%s' "$1" "${2:+  $2}" ;;
+	esac
+}
+# A row to choose: what is typed for it, its name, what it holds, its kind.
+item() {
+	if [ -n "$ui" ]; then printf '%s\t%s\n' "$1" "$(row "$2" "${3:-}" "${4:-}")" >>"$m_items"; else
+		printf '  %s  %s\n' "$(value "$1")" "$(row "$2" "${3:-}" "${4:-}")"
+	fi
+}
+# The way out, as a row: full-screen it is the button.
+leave() { [ -n "$ui" ] || item "$1" "$2"; }
+# Rows that only say something: the lines of $1.
+info() {
+	[ -n "$1" ] || return 0
+	if [ -n "$ui" ]; then printf '%s\n' "$1" | sed "s/^/ $TAB/" >>"$m_items"; else printf '%s\n' "$1" | sed 's/^/      /'; fi
+}
+
+# The terminal's size, for a box that fills most of it.
+screen() {
+	size=$(stty size </dev/tty 2>/dev/null) || size='24 80'
+	rows=${size% *} cols=${size#* }
+	box_h=$((rows - 4)) box_w=$((cols - 8))
+	[ "$box_w" -le 100 ] || box_w=100
+}
+# One box drawn on the terminal; what was chosen or typed is left in $answer.
+# Neither program lays its box out again when the window changes size, so
+# the box is waited on from here: at a change it is taken down, $box_again
+# is set, and whoever drew it measures the screen and draws it again.
+box() {
+	box_again=''
+	tty_was=$(stty -g </dev/tty 2>/dev/null) || tty_was=''
+	"$ui" --backtitle "pfw menuconfig  $fleet" "$@" </dev/tty >/dev/tty 2>"$m_result" &
+	box_pid=$!
+	status=0
+	wait "$box_pid" || status=$?
+
+	[ -z "$box_again" ] || {
+		kill "$box_pid" 2>/dev/null || true
+		wait "$box_pid" 2>/dev/null || true
+		# It was cut off before it could give the terminal back.
+		[ -z "$tty_was" ] || stty "$tty_was" </dev/tty 2>/dev/null || true
+		box_pid=''
+		return 1
+	}
+	box_pid=''
+	answer=$(cat "$m_result")
+	return $status
+}
+# What was printed since the last menu, shown and then forgotten.
+show_notes() {
+	grep -q '[^[:space:]]' "$notes" 2>/dev/null || {
+		: >"$notes"
+		return 0
+	}
+	shown=$(mktemp)
+	cp "$notes" "$shown"
+	: >"$notes"
+	while :; do
+		screen
+		tall=$(($(wc -l <"$shown") + 6))
+		[ "$tall" -le "$box_h" ] || tall=$box_h
+		box --title 'pfw' --textbox "$shown" "$tall" "$box_w" || true
+		[ -n "$box_again" ] || break
+	done
+	rm -f "$shown"
+}
+
+choose() {
+	if [ -z "$ui" ]; then
+		printf '\n%s ' "$(strong 'choose') $(note '>')" >&2
+		# No more answers is the way out.
+		IFS= read -r answer || answer=q
+		return
+	fi
+	show_notes
+	set --
+	while IFS=$TAB read -r tag text <&3; do set -- "$@" "$tag" "$text"; done 3<"$m_items"
+	while :; do
+		screen
+		# The button, or Escape, is the way out of a menu.
+		if menu_box "$@"; then
+			printf '%s\t%s\n' "$m_title" "$answer" >>"$m_seen"
+			return
+		fi
+		[ -n "$box_again" ] || break
+	done
+	answer=b
+}
+# The menu of the rows given, as TAG and TEXT in turn, on the screen as it is.
+menu_box() {
+	# As tall as its rows, and no taller than the screen.
+	tall=$(($# / 2))
+	[ "$tall" -le "$((box_h - 12))" ] || tall=$((box_h - 12))
+	[ "$tall" -ge 1 ] || tall=1
+	out=$([ "$m_title" = "$MAIN" ] && printf Exit || printf Back)
+	# The row this menu was left on is the one it comes back to.
+	last=$(awk -F "$TAB" -v t="$m_title" '$1 == t { l = $2 } END { print l }' "$m_seen")
+	text="$m_about
+
+$LEGEND"
+	if [ "$ui" = dialog ]; then
+		box --title "$m_title" --no-tags ${last:+--default-item "$last"} --ok-label Select --cancel-label "$out" --menu "$text" "$((tall + 12))" "$box_w" "$tall" "$@"
+	else
+		box --title "$m_title" --notags ${last:+--default-item "$last"} --ok-button Select --cancel-button "$out" --menu "$text" "$((tall + 12))" "$box_w" "$tall" "$@"
+	fi
+}
+# An answer to a question, into $answer: Enter takes the suggestion.
+asked() {
+	if [ -z "$ui" ]; then
+		printf '%s%s ' "$(strong "$1")" "$([ -z "${2:-}" ] || printf ' %s' "$(note "[$2]")")" >&2
+		IFS= read -r answer || answer=''
+		answer=${answer:-${2:-}}
+		return
+	fi
+	show_notes
+	while :; do
+		screen
+		! box --title "$m_title" --inputbox "$1" 10 "$box_w" "${2:-}" || return 0
+		[ -n "$box_again" ] || break
+	done
+	answer=''
+}
+# A yes or a no: no unless it is said.
+agreed() {
+	if [ -z "$ui" ]; then
+		asked "$1 (y, or n)?" n
+		[ "$answer" = y ]
+		return
+	fi
+	show_notes
+	while :; do
+		screen
+		! box --title "$m_title" --defaultno --yesno "$1" 8 "$box_w" || return 0
+		[ -n "$box_again" ] || return 1
+	done
+}
+# A command that takes the terminal for itself, as a deploy does: full-screen,
+# the menus step aside for it and come back at Enter.
+in_terminal() {
+	if [ -z "$ui" ]; then
+		("$@") || true
+		return
+	fi
+	clear >/dev/tty
+	("$@") >/dev/tty 2>&1 </dev/tty || true
+	printf '\nEnter goes back to the menus ' >/dev/tty
+	IFS= read -r _ </dev/tty || true
+}
+# In a subshell: what it runs may refuse, and the menu goes on.
+try() { ("$@") || true; }
+
+# The group files are YAML of one shape, the one written here: a key a line,
+# lists and maps indented under theirs. A key the menu does not know is kept
+# as it is.
+GROUP_KEYS='pfw_shadow pfw_trial pfw_interfaces pfw_default pfw_first pfw_routes pfw_knobs pfw_health_urls pfw_health_commands pfw_alert_channel pfw_alert_rate pfw_census pfw_agent_every'
+# pfw_alert_channel, pfw_alert_rate and pfw_agent_every are of a pfw that had a Slack alarm and an
+# agent: no menu sets them, and a group saved here loses them.
+
+yaml_block() { [ ! -f "$1" ] || awk -v key="$2:" '/^[^ #\t]/ { on = (index($0, key) == 1) } on' "$1"; }
+yaml_without() { [ ! -f "$1" ] || awk -v key="$2:" '/^[^ #\t]/ { on = (index($0, key) == 1) } !on' "$1"; }
+unquoted() { sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
+yaml_scalar() { yaml_block "$1" "$2" | sed -n "1s/^$2:[[:space:]]*//p" | sed 's/[[:space:]]#.*//' | unquoted; }
+# A list's items, one a line, written either as `[a, b]` or as `- a` lines.
+yaml_list() {
+	inline=$(yaml_scalar "$1" "$2")
+	case $inline in
+	\[*) printf '%s\n' "$inline" | tr -d '[]' | tr ',' '\n' | sed 's/^[[:space:]]*//' | unquoted | grep . || true ;;
+	*) yaml_block "$1" "$2" | sed -n 's/^  - //p' | unquoted ;;
+	esac
+}
+# Routes, one a line: POLICY, port, proto, dst and iface, with bars between.
+# Not tabs: a part may be empty, and the shell reads two tabs as one.
+yaml_routes() {
+	yaml_block "$1" pfw_routes | awk -v tab='|' '
+		function flush() { if (r["policy"] != "") print r["policy"] tab r["port"] tab r["proto"] tab r["dst"] tab r["iface"]; delete r }
+		/^  - / { flush(); sub(/^  - /, "    ") }
+		/^    [a-z]+:/ { line = $0; sub(/^ +/, "", line); key = line; sub(/:.*/, "", key); sub(/^[a-z]+: */, "", line); gsub(/^["\047]|["\047]$/, "", line); r[key] = line }
+		END { flush() }'
+}
+# Knobs, one a line: POLICY, NAME and VALUE, with tabs between.
+yaml_knobs() {
+	yaml_block "$1" pfw_knobs | awk -v tab="$TAB" '
+		/^  [^ ]/ { policy = $0; sub(/^  /, "", policy); sub(/:[[:space:]]*$/, "", policy); gsub(/^["\047]|["\047]$/, "", policy) }
+		/^    [^ ]/ { line = $0; sub(/^ +/, "", line); key = line; sub(/:.*/, "", key); sub(/^[^:]+: */, "", line); gsub(/^["\047]|["\047]$/, "", line); print policy tab key tab line }'
+}
+# A value as YAML takes it: bare when it is plain, quoted when it is not.
+yaml_word() {
+	case $1 in
+	'' | *[!A-Za-z0-9_./:@-]* | true | false | yes | no | null | *: | -*) printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+group_file() { printf '%s/inventory/group_vars/%s.yml\n' "$fleet" "$1"; }
+group_load() {
+	gf=$(group_file "$1")
+	g_shadow=$(yaml_scalar "$gf" pfw_shadow) g_trial=$(yaml_scalar "$gf" pfw_trial)
+	g_ifaces=$(yaml_list "$gf" pfw_interfaces | tr '\n' ' ' | sed 's/ $//')
+	g_default=$(yaml_scalar "$gf" pfw_default)
+	g_first=$(yaml_list "$gf" pfw_first) g_routes=$(yaml_routes "$gf") g_knobs=$(yaml_knobs "$gf")
+	g_urls=$(yaml_list "$gf" pfw_health_urls) g_commands=$(yaml_list "$gf" pfw_health_commands)
+	g_census=$(yaml_scalar "$gf" pfw_census)
+}
+# The policy a census copies packets with: run first where pfw_census is on.
+# The deploy reads it from the fleet's own policies, so it is put there.
+CENSUS_TAP=census/tap.pfc
+census_tap() {
+	[ ! -f "$fleet/policies/$CENSUS_TAP" ] || return 0
+	template=$(fleet_template) && [ -f "$template/policies/$CENSUS_TAP" ] || {
+		caution "policies/$CENSUS_TAP is not in this fleet, nor beside pfw to copy: the deploy needs it there"
+		return 0
+	}
+	mkdir -p "$fleet/policies/census"
+	cp "$template/policies/$CENSUS_TAP" "$fleet/policies/$CENSUS_TAP"
+	say "$(ok '✔') policies/$CENSUS_TAP is new in this fleet: the census copies packets with it. Commit it with the group's file."
+}
+# What is said under each key; what is not said is left for `all` to say.
+group_save() {
+	gf=$(group_file "$1")
+	kept=$(mktemp)
+	[ ! -f "$gf" ] || cp "$gf" "$kept"
+	for key in $GROUP_KEYS; do
+		yaml_without "$kept" "$key" >"$kept.next"
+		mv "$kept.next" "$kept"
+	done
+	{
+		# The comments that led the file, and the keys that are not the menu's.
+		sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$kept"
+		[ ! -s "$kept" ] || printf '\n'
+		[ -z "$g_shadow" ] || printf 'pfw_shadow: %s\n' "$g_shadow"
+		[ -z "$g_trial" ] || printf 'pfw_trial: %s\n' "$g_trial"
+		[ -z "$g_ifaces" ] || printf 'pfw_interfaces: [%s]\n' "$(printf '%s' "$g_ifaces" | sed 's/ /, /g')"
+		[ -z "$g_default" ] || printf 'pfw_default: %s\n' "$(yaml_word "$g_default")"
+		[ -z "$g_first" ] || {
+			printf 'pfw_first:\n'
+			printf '%s\n' "$g_first" | while IFS= read -r policy; do printf '  - %s\n' "$(yaml_word "$policy")"; done
+		}
+		[ -z "$g_routes" ] || {
+			printf 'pfw_routes:\n'
+			printf '%s\n' "$g_routes" | while IFS='|' read -r policy port proto dst iface; do
+				printf '  - policy: %s\n' "$(yaml_word "$policy")"
+				[ -z "$port" ] || printf '    port: %s\n' "$(yaml_word "$port")"
+				[ -z "$proto" ] || printf '    proto: %s\n' "$(yaml_word "$proto")"
+				[ -z "$dst" ] || printf '    dst: %s\n' "$(yaml_word "$dst")"
+				[ -z "$iface" ] || printf '    iface: %s\n' "$(yaml_word "$iface")"
+			done
+		}
+		[ -z "$g_knobs" ] || {
+			printf 'pfw_knobs:\n'
+			last=''
+			printf '%s\n' "$g_knobs" | sort | while IFS=$TAB read -r policy knob held; do
+				[ "$policy" = "$last" ] || printf '  %s:\n' "$(yaml_word "$policy")"
+				last=$policy
+				printf '    %s: %s\n' "$knob" "$(yaml_word "$held")"
+			done
+		}
+		[ -z "$g_urls" ] || {
+			printf 'pfw_health_urls:\n'
+			printf '%s\n' "$g_urls" | while IFS= read -r url; do printf '  - %s\n' "$(yaml_word "$url")"; done
+		}
+		[ -z "$g_commands" ] || {
+			printf 'pfw_health_commands:\n'
+			printf '%s\n' "$g_commands" | while IFS= read -r run; do printf '  - %s\n' "$(yaml_word "$run")"; done
+		}
+		[ "$g_census" != true ] || printf 'pfw_census: true\n'
+	} >"$gf"
+	rm -f "$kept"
+}
+
+# The other repositories policies come from, in all.yml: NAME, url and ref.
+fleet_remotes() {
+	yaml_block "$(group_file all)" pfw_remotes | awk -v tab="$TAB" '
+		function flush() { if (name != "") print name tab url tab ref; url = ref = "" }
+		/^  [^ ]/ { flush(); name = $0; sub(/^  /, "", name); sub(/:[[:space:]]*$/, "", name) }
+		/^    url:/ { url = $0; sub(/^    url: */, "", url); gsub(/^["\047]|["\047]$/, "", url) }
+		/^    ref:/ { ref = $0; sub(/^    ref: */, "", ref); gsub(/^["\047]|["\047]$/, "", ref) }
+		END { flush() }'
+}
+# Writes the remotes given on stdin, as fleet_remotes prints them.
+# The machine that serves the control page, in all.yml; none is no key.
+CONTROL_SAID='# The one machine whose pfw serves the control page, at / of its port, for
+# every firewall of the fleet: the others listen for it, on the address
+# inventory/ has for them, with no login. Let only that machine reach them.'
+fleet_control() { yaml_scalar "$(group_file all)" pfw_control_page; }
+fleet_control_save() {
+	af=$(group_file all)
+	kept=$(mktemp)
+	yaml_without "$af" pfw_control_page | grep -vxF "$CONTROL_SAID" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$kept"
+	[ -z "$1" ] || printf '\n%s\npfw_control_page: %s\n' "$CONTROL_SAID" "$1" >>"$kept"
+	mv "$kept" "$af"
+}
+# Whether the fleet is in immutable mode, in all.yml; no key is that the page changes things too.
+IMMUTABLE_SAID='# Immutable mode: the route the control page is given on every machine
+# refuses what changes a firewall. A change is a commit here, deployed.'
+fleet_immutable() { yaml_scalar "$(group_file all)" pfw_control_immutable; }
+fleet_immutable_save() {
+	af=$(group_file all)
+	kept=$(mktemp)
+	yaml_without "$af" pfw_control_immutable | grep -vxF "$IMMUTABLE_SAID" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$kept"
+	[ "$1" != true ] || printf '\n%s\npfw_control_immutable: true\n' "$IMMUTABLE_SAID" >>"$kept"
+	mv "$kept" "$af"
+}
+fleet_remotes_save() {
+	af=$(group_file all)
+	kept=$(mktemp)
+	yaml_without "$af" pfw_remotes | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$kept"
+	listed=$(cat)
+	[ -z "$listed" ] || {
+		printf '\npfw_remotes:\n'
+		printf '%s\n' "$listed" | while IFS=$TAB read -r known url ref; do
+			printf '  %s:\n    url: %s\n' "$known" "$(yaml_word "$url")"
+			# In quotes: a commit that is all digits is not a number.
+			[ -z "$ref" ] || printf '    ref: "%s"\n' "$ref"
+		done
+	} >>"$kept"
+	mv "$kept" "$af"
+}
+
+# A fleet's remotes are cloned apart from this machine's own: the fleet pins
+# each to a commit, which the firewall here need not be at.
+fleet_remote_dir() { printf '%s/fleets/%s\n' "$PFW_CACHE" "$1"; }
+# The clone of the remote $1 from $2, at the commit $3 or the newest.
+fleet_fetch() {
+	case $1 in '' | . | .. | *[!A-Za-z0-9._-]*) return 1 ;; esac
+	dir=$(fleet_remote_dir "$1")
+	[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" = "$2" ] || {
+		rm -rf "$dir"
+		mkdir -p "$(dirname "$dir")"
+		git clone --quiet "$2" "$dir" 2>/dev/null || return 1
+	}
+	# Pinned and already there, nothing is asked of the network.
+	[ -n "$3" ] && git -C "$dir" checkout --quiet --detach "$3" 2>/dev/null && return 0
+	git -C "$dir" fetch --quiet --tags --prune origin 2>/dev/null || return 1
+	git -C "$dir" remote set-head origin --auto >/dev/null 2>&1 || true
+	git -C "$dir" checkout --quiet --detach "${3:-origin/HEAD}" 2>/dev/null
+}
+
+# Where a policy's source is: one of the fleet's own, or one of a remote of
+# the fleet's, as its pin has it.
+policy_source() {
+	case $1 in
+	*:*) candidate="$(fleet_remote_dir "${1%%:*}")/${1#*:}" ;;
+	*) candidate="$fleet/policies/$1" ;;
+	esac
+	[ -f "$candidate" ] && printf '%s\n' "$candidate"
+}
+# Every policy there is to choose from, one a line.
+policy_choices() {
+	# But the census's tap: a group's pfw_census puts that in place.
+	(cd "$fleet/policies" 2>/dev/null && find . -name '*.pfc' | sed 's|^\./||' | grep -vxF "$CENSUS_TAP" | sort) || true
+	fleet_remotes | while IFS=$TAB read -r known url ref; do
+		fleet_fetch "$known" "$url" "$ref" || {
+			caution "could not fetch $known from $url${ref:+ at $ref}: its policies are not listed"
+			continue
+		}
+		(cd "$(fleet_remote_dir "$known")" && find . -name '*.pfc' -not -path './.git/*' | sed "s|^\./|$known:|" | sort)
+	done
+}
+# A policy chosen from a menu of them, into $policy: empty for none.
+pick_policy() {
+	choices=$(policy_choices)
+	heading 'a policy' 'The fleet'\''s own under policies/, and those of its remotes, each as its pin has it.'
+	count=0
+	for each in $choices; do
+		count=$((count + 1))
+		item "$count" "$each" "$(sed -n 's|^// @description *||p' "$(policy_source "$each")" | head -n 1)"
+	done
+	item t 'Another...' 'name it yourself, as REMOTE:PATH'
+	item b 'None' ''
+	choose
+	case $answer in
+	t)
+		asked 'which policy, as REMOTE:PATH or a path under policies/?'
+		policy=$answer
+		;;
+	'' | b | q) policy='' ;;
+	*[!0-9]*) policy=$answer ;;
+	*) policy=$(printf '%s\n' "$choices" | sed -n "${answer}p") ;;
+	esac
+}
+group_policies() {
+	{
+		printf '%s\n' "$g_default"
+		printf '%s\n' "$g_first"
+		printf '%s\n' "$g_routes" | cut -d '|' -f 1
+	} | grep . | awk '!seen[$0]++' || true
+}
+# The lines of $1 but the one numbered $2.
+without_line() { printf '%s\n' "$1" | sed "${2}d"; }
+# A list as one line, for the row that holds it.
+on_a_line() { printf '%s\n' "$1" | grep . | tr "$TAB|" '  ' | tr -s ' ' | sed 's/ $//' | paste -sd ',' - | sed 's/,/, /g' || true; }
+how_many() { printf '%s\n' "$1" | grep -c . || true; }
+
+# One of the group's lists, as a menu: `a` adds, and choosing a row takes
+# it out. $1 is the list's name and $2 its lines; the choice is in $answer.
+menu_list() {
+	heading "$group: $1" 'Enter on one takes it out.'
+	count=0
+	printf '%s\n' "$2" | grep . | tr "$TAB|" '  ' | tr -s ' ' >"$m_rows" || true
+	while IFS= read -r each <&4; do
+		count=$((count + 1))
+		item "$count" "$each" ''
+	done 4<"$m_rows"
+	item a 'Add...'
+	leave b back
+	choose
+}
+
+menu_group() {
+	group=$1
+	while :; do
+		group_load "$group"
+		shadow=${g_shadow:-$(yaml_scalar "$(group_file all)" pfw_shadow)}
+		heading "$group" "What the machines in $group run, kept in inventory/group_vars/$group.yml."
+		item 1 'Rehearse only: verdicts are counted, nothing is blocked' "${shadow:-false}" flag
+		item 2 'How long a change is on trial' "${g_trial:-$(yaml_scalar "$(group_file all)" pfw_trial)}" value
+		item 3 'Interfaces' "${g_ifaces:-left as they are}" value
+		item 4 'Default policy' "${g_default:-none}" value
+		item 5 'Policies run first' "$(how_many "$g_first")" menu
+		item 6 'Routes' "$(how_many "$g_routes")" menu
+		item 7 'Knobs' "$(how_many "$g_knobs")" menu
+		item 8 'Health checks' "$(how_many "$(printf '%s\n%s\n' "$g_urls" "$g_commands")")" menu
+		item 9 'Census: count what every policy in git would stop, on the machine' "${g_census:-false}" flag
+		leave b back
+		choose
+		case $answer in
+		1) g_shadow=$([ "$shadow" = true ] && printf false || printf true) ;;
+		2)
+			asked 'How long is a change on trial: 10m, 90s, 1h. A - is as every machine.' "$g_trial"
+			case $answer in -) g_trial='' ;; *[!0-9smh]* | '') continue ;; *) g_trial=$answer ;; esac
+			;;
+		3)
+			asked 'Which interfaces, with spaces between. A - leaves them as they are.' "$g_ifaces"
+			case $answer in '') continue ;; -) g_ifaces='' ;; *) g_ifaces=$(printf '%s' "$answer" | tr ',' ' ' | tr -s ' ') ;; esac
+			;;
+		4)
+			pick_policy
+			g_default=$policy
+			;;
+		5)
+			menu_list 'run first' "$g_first"
+			case $answer in
+			a)
+				pick_policy
+				[ -n "$policy" ] || continue
+				g_first=$(printf '%s\n%s\n' "$g_first" "$policy" | grep . | awk '!seen[$0]++')
+				;;
+			'' | *[!0-9]*) continue ;;
+			*) g_first=$(without_line "$g_first" "$answer") ;;
+			esac
+			;;
+		6)
+			menu_list routes "$g_routes"
+			case $answer in
+			a)
+				pick_policy
+				[ -n "$policy" ] || continue
+				asked 'For which port, as [PROTO/]PORT: 8443, udp/53. Empty for none.'
+				port=$answer
+				asked 'For which destination, as ADDRESS[/LEN]. Empty for none.'
+				dst=$answer
+				asked 'Arriving on which interface. Empty for none.'
+				if [ -z "$port$dst$answer" ]; then
+					say "$(warn 'a route names a port, a destination or an interface: not added')"
+					continue
+				fi
+				g_routes=$(printf '%s\n%s|%s||%s|%s\n' "$g_routes" "$policy" "$port" "$dst" "$answer" | grep .)
+				;;
+			'' | *[!0-9]*) continue ;;
+			*) g_routes=$(without_line "$g_routes" "$answer") ;;
+			esac
+			;;
+		7)
+			placed=$(group_policies)
+			[ -n "$placed" ] || {
+				say "$(warn 'knobs belong to a policy in place: choose a default or a route first')"
+				continue
+			}
+			heading "$group: knobs" 'The policies in place. Enter on one sets a knob of it.'
+			count=0
+			for each in $placed; do
+				count=$((count + 1))
+				item "$count" "$each" "$(printf '%s\n' "$g_knobs" | awk -F "$TAB" -v p="$each" '$1 == p { printf "%s=%s ", $2, $3 }' | sed 's/ $//')" menu
+			done
+			leave b back
+			choose
+			case $answer in '' | *[!0-9]*) continue ;; esac
+			policy=$(printf '%s\n' "$placed" | sed -n "${answer}p")
+			[ -n "$policy" ] || continue
+			source=$(policy_source "$policy") || source=''
+			has=$([ -z "$source" ] || sed -n 's|^// @knob *||p' "$source" | tr -s ' ' | paste -sd ';' - | sed 's/;/; /g')
+			asked "Which knob of $policy.${has:+ It has: $has}" "$([ -z "$source" ] || knob_names "$source" | head -n 1)"
+			knob=$answer
+			[ -n "$knob" ] || continue
+			asked "What $knob is. Empty is the policy's own default." "$(printf '%s\n' "$g_knobs" | awk -F "$TAB" -v p="$policy" -v k="$knob" '$1 == p && $2 == k { print $3 }')"
+			g_knobs=$(printf '%s\n' "$g_knobs" | awk -F "$TAB" -v p="$policy" -v k="$knob" '!($1 == p && $2 == k)' | grep . || true)
+			[ -z "$answer" ] || g_knobs=$(printf '%s\n%s\t%s\t%s\n' "$g_knobs" "$policy" "$knob" "$answer" | grep .)
+			;;
+		8)
+			heading "$group: health" 'What has to answer before a change is kept.'
+			info "$(printf '%s\n%s\n' "$g_urls" "$g_commands" | grep . | sed 's/^/    /' || true)"
+			item u 'Add a URL...' 'asked from where the deploy runs'
+			item c 'Add a command...' 'run on the machine'
+			item x 'Clear them all'
+			leave b back
+			choose
+			case $answer in
+			u)
+				asked 'The URL. {{ ansible_host }} is the machine.' 'http://{{ ansible_host }}/'
+				[ -n "$answer" ] || continue
+				g_urls=$(printf '%s\n%s\n' "$g_urls" "$answer" | grep . | awk '!seen[$0]++')
+				;;
+			c)
+				asked 'The command.' 'pfw status'
+				[ -n "$answer" ] || continue
+				g_commands=$(printf '%s\n%s\n' "$g_commands" "$answer" | grep . | awk '!seen[$0]++')
+				;;
+			x) g_urls='' g_commands='' ;;
+			*) continue ;;
+			esac
+			;;
+		9)
+			if [ "$g_census" = true ]; then g_census=''; else
+				g_census=true
+				census_tap
+			fi
+			;;
+		b | q) return ;;
+		*) continue ;;
+		esac
+		# A knob of a policy that left its place goes with it.
+		placed=$(group_policies)
+		g_knobs=$(printf '%s\n' "$g_knobs" | while IFS=$TAB read -r policy knob held; do
+			[ -z "$policy" ] || ! printf '%s\n' "$placed" | grep -qxF "$policy" || printf '%s\t%s\t%s\n' "$policy" "$knob" "$held"
+		done)
+		group_save "$group"
+	done
+}
+
+menu_groups() {
+	while :; do
+		heading groups 'What the machines of each group run. A tag can say so too, for the machines that have it.'
+		groups=$( (
+			fleet_groups
+			fleet_tags
+		) | awk '!seen[$0]++')
+		count=0
+		for each in $groups; do
+			count=$((count + 1))
+			item "$count" "$each" "$([ -f "$(group_file "$each")" ] || printf 'says nothing yet')" menu
+		done
+		item n 'New group...'
+		leave b back
+		choose
+		case $answer in
+		b | q) return ;;
+		n)
+			asked 'Its name: letters, digits, underscore.'
+			case $answer in '') ;; *[!A-Za-z0-9_]* | [0-9]* | all | ungrouped) say "$(warn "$answer is not a name for a group")" ;; *)
+				[ -f "$(group_file "$answer")" ] || printf 'pfw_shadow: true\n' >"$(group_file "$answer")"
+				menu_group "$answer"
+				;;
+			esac
+			;;
+		'' | *[!0-9]*) ;;
+		*)
+			each=$(printf '%s\n' "$groups" | sed -n "${answer}p")
+			[ -z "$each" ] || menu_group "$each"
+			;;
+		esac
+	done
+}
+
+# One machine: its tags, and the way out of the fleet.
+menu_machine() {
+	while [ -f "$fleet/inventory/$1.yml" ]; do
+		heading "$1" "$(host_where "$1")  in $(host_group "$1")$(tags_said "$1")"
+		item t 'Tag it...' 'as prod, stage or canary'
+		item u 'Untag it...' "$(host_tags "$1" | tr '\n' ' ' | sed 's/ $//')"
+		item r 'Remove it from the fleet'
+		leave b back
+		choose
+		case $answer in
+		t | u)
+			doing=$([ "$answer" = t ] && printf tag || printf untag)
+			asked 'Which tag.'
+			[ -z "$answer" ] || try hosts_tag "$doing" "$answer" "$1"
+			;;
+		r) ! agreed "Remove $1?" || try hosts_rm "$1" ;;
+		*) return ;;
+		esac
+	done
+}
+
+menu_machines() {
+	while :; do
+		heading machines "The machines of the fleet, $(how_many "$(host_names)") so far. Enter on one tags it or removes it."
+		for each in $(host_names); do
+			item "@$each" "$each = $(host_where "$each")  in $(host_group "$each")$(tags_said "$each")" '' menu
+		done
+		item a 'Add a machine...'
+		item i 'Import from Tailscale or AWS...'
+		item t 'Tag machines by pattern...' 'as prod or stage'
+		item u 'Untag machines by pattern...'
+		leave r remove
+		leave b back
+		choose
+		case $answer in
+		@?*) menu_machine "${answer#@}" ;;
+		a)
+			asked 'Its name.'
+			new=$answer
+			[ -n "$new" ] || continue
+			asked 'Where SSH finds it, as [USER@]ADDRESS[:PORT].'
+			where=$answer
+			[ -n "$where" ] || continue
+			asked 'Its group.' "$(fleet_groups | head -n 1)"
+			group=$answer
+			asked 'Its tags, with commas between. Empty for none.'
+			try hosts_add "$new" "$where" --group "$group" ${answer:+--tag "$answer"}
+			;;
+		i)
+			heading 'import' 'From where.'
+			item t Tailscale "the tailnet's Linux machines"
+			item a AWS 'the running EC2 instances'
+			leave b back
+			choose
+			case $answer in t | tailscale) from=tailscale ;; a | aws) from=aws ;; *) continue ;; esac
+			asked 'Which machines, by name or pattern with spaces between. Empty for all.'
+			names=$answer
+			asked 'The user SSH logs in as. Empty for your own.'
+			user=$answer
+			asked 'Their group.' "$(fleet_groups | head -n 1)"
+			group=$answer
+			# The patterns are for the machines out there, not for the files here.
+			set -f
+			# shellcheck disable=SC2086
+			set -- "$from" $names --group "$group" ${user:+--user "$user"}
+			set +f
+			try hosts_import "$@" --dry-run
+			! agreed 'Add them?' || try hosts_import "$@"
+			;;
+		t | u)
+			doing=$([ "$answer" = t ] && printf tag || printf untag)
+			asked 'Which tag.'
+			tag=$answer
+			[ -n "$tag" ] || continue
+			asked 'Which machines, by name or pattern with spaces between.'
+			set -f
+			# shellcheck disable=SC2086
+			set -- $answer
+			set +f
+			[ $# -eq 0 ] || try hosts_tag "$doing" "$tag" "$@"
+			;;
+		r)
+			asked 'Which machine.'
+			[ -z "$answer" ] || try hosts_rm "$answer"
+			;;
+		b | q) return ;;
+		esac
+	done
+}
+
+menu_remotes() {
+	while :; do
+		heading remotes 'Other repositories policies come from, each pinned to a commit. Enter on one changes its URL or its pin.'
+		listed=$(fleet_remotes)
+		printf '%s\n' "$listed" | grep . >"$m_rows" || true
+		while IFS=$TAB read -r known url ref <&4; do
+			item "@$known" "$known = $url  $(if [ -n "$ref" ]; then printf 'at %s' "$ref"; else printf 'not pinned: it follows the default branch'; fi)" '' menu
+		done 4<"$m_rows"
+		item a 'Add a remote...'
+		item r 'Remove a remote...'
+		leave b back
+		choose
+		case $answer in
+		a | @?*)
+			known=${answer#@}
+			[ "$answer" != a ] || {
+				asked 'Its name.' rules
+				known=$answer
+			}
+			case $known in '' | *[!A-Za-z0-9._-]*) continue ;; esac
+			had=$(printf '%s\n' "$listed" | awk -F "$TAB" -v n="$known" '$1 == n { print $2 }')
+			asked 'Its URL.' "${had:-$([ "$known" != rules ] || printf '%s' "$DEFAULT_URL")}"
+			url=$answer
+			[ -n "$url" ] || continue
+			newest=$(git ls-remote "$url" HEAD 2>/dev/null | cut -c 1-7) || newest=''
+			asked 'Pinned to which commit or tag. The newest is suggested.' "$newest"
+			printf '%s\n%s\t%s\t%s\n' "$(printf '%s\n' "$listed" | awk -F "$TAB" -v n="$known" '$1 != n')" "$known" "$url" "$answer" | grep . | fleet_remotes_save
+			;;
+		r)
+			asked 'Which one.'
+			[ -z "$answer" ] || printf '%s\n' "$listed" | awk -F "$TAB" -v n="$answer" '$1 != n' | grep . | fleet_remotes_save || true
+			;;
+		b | q) return ;;
+		esac
+	done
+}
+
+# What the workflows run on: the first `runs-on` any of them has.
+fleet_runner() { sed -n 's/^ *runs-on: *//p' "$fleet"/.github/workflows/*.yml 2>/dev/null | head -n 1; }
+
+menu_github() {
+	while :; do
+		origin=$(git -C "$fleet" remote get-url origin 2>/dev/null) || origin=''
+		heading github 'What a deploy from GitHub Actions needs. The runner has to reach every machine over SSH.'
+		item 1 'Repository on GitHub' "${origin:-none yet}" value
+		item 2 'Runner the workflows run on' "$(fleet_runner)" value
+		item 3 'Send the deploy key...' 'the secret PFW_DEPLOY_KEY: the SSH key the machines accept'
+		item 4 'Make the environment production' 'a deploy waits on it: give it reviewers to approve each one'
+		leave b back
+		choose
+		case $answer in
+		1)
+			asked 'the repository on GitHub, as its URL?' "$origin"
+			[ -z "$answer" ] || [ "$answer" = "$origin" ] || {
+				git -C "$fleet" remote remove origin 2>/dev/null || true
+				git -C "$fleet" remote add origin "$answer"
+				say "$(ok '✔') $(label 'origin is') $(value "$answer")  $(note "git push -u origin $(git -C "$fleet" symbolic-ref --short HEAD 2>/dev/null || printf main) sends it")"
+			}
+			;;
+		2)
+			heading 'runner' 'What the workflows run on. It has to reach every machine over SSH.'
+			item u 'ubuntu-latest' 'a runner of GitHub'\''s: the machines must take SSH from the internet'
+			item s 'self-hosted' 'a runner of yours, inside the network the machines are on'
+			item o 'Another...' 'a label, or several as [self-hosted, linux]'
+			leave b back
+			choose
+			case $answer in
+			u) answer=ubuntu-latest ;;
+			s) answer=self-hosted ;;
+			o) asked 'Run on what: a label, or several as [self-hosted, linux].' "$(fleet_runner)" ;;
+			b | q) continue ;;
+			esac
+			[ -z "$answer" ] || for each in "$fleet"/.github/workflows/*.yml; do
+				sed "s/^\( *runs-on: \).*/\1$(printf '%s' "$answer" | sed 's/[\\&/]/\\&/g')/" "$each" >"$each.next" && mv "$each.next" "$each"
+			done
+			;;
+		3)
+			command -v gh >/dev/null 2>&1 && [ -n "$origin" ] || {
+				say "$(warn 'this needs the gh command and a repository: by hand, gh secret set PFW_DEPLOY_KEY < KEYFILE')"
+				continue
+			}
+			asked 'the private key file to send to GitHub as the secret (Enter to leave it)?'
+			[ -z "$answer" ] || if (cd "$fleet" && gh secret set PFW_DEPLOY_KEY <"$answer"); then say "$(ok '✔') $(label 'PFW_DEPLOY_KEY is set')"; else say "$(bad '✘') $(label 'gh did not set it')"; fi
+			;;
+		4)
+			command -v gh >/dev/null 2>&1 && [ -n "$origin" ] || {
+				say "$(warn 'this needs the gh command and a repository: by hand, Settings, Environments, New environment, production')"
+				continue
+			}
+			if (cd "$fleet" && gh api -X PUT 'repos/{owner}/{repo}/environments/production' >/dev/null); then say "$(ok '✔') $(label 'the environment production is there')"; else say "$(bad '✘') $(label 'gh did not make it')"; fi
+			;;
+		b | q) return ;;
+		esac
+	done
+}
+
+# The plan, or the deploy itself, with Ansible from the fleet's directory.
+menu_deploy() {
+	command -v ansible-playbook >/dev/null 2>&1 || {
+		say "$(warn 'Ansible is not installed here: pip install ansible-core')"
+		return
+	}
+	m_title=$1
+	asked 'On which machines: a host, a group or a tag. Empty for all.'
+	limit=$answer
+	if [ "$1" = deploy ]; then
+		agreed "Deploy to ${limit:-every machine}?" || return 0
+		in_terminal ansible_here playbooks/deploy.yml --diff ${limit:+--limit "$limit"}
+	else
+		in_terminal ansible_here playbooks/deploy.yml --check --diff ${limit:+--limit "$limit"}
+	fi
+}
+ansible_here() { cd "$fleet" && ansible-playbook "$@"; }
+
+menu_commit() {
+	m_title=commit
+	asked 'The commit says.' 'fleet: what menuconfig changed'
+	[ -n "$answer" ] || return 0
+	if git -C "$fleet" add -A && git -C "$fleet" commit --quiet -m "$answer"; then say "$(ok '✔') $(label 'committed')"; else say "$(bad '✘') $(label 'git did not commit')"; fi
+}
+
+menu_main() {
+	fleet=$(fleet_dir) || {
+		[ -z "$FLEET" ] || [ ! -e "$FLEET" ] || [ -z "$(ls -A "$FLEET" 2>/dev/null)" ] || die "$FLEET is not a fleet, and holds something else"
+		fleet=${FLEET:-$PWD} m_title='a new fleet'
+		asked 'There is no fleet here. Make one where?' "${FLEET:-fleet}"
+		[ -n "$answer" ] || return 1
+		new_fleet "$answer"
+		FLEET=$answer
+		fleet=$(fleet_dir)
+	}
+
+	while :; do
+		changed=$(how_many "$(git -C "$fleet" status --porcelain 2>/dev/null)")
+		heading "$MAIN" "The fleet at $fleet. Every change is written to its files as it is made; a deploy sends what is committed."
+		item 1 'Machines' "$(how_many "$(host_names)")" menu
+		item 2 'Groups: what the machines run' "$(fleet_groups | tr '\n' ' ' | sed 's/ $//')" menu
+		item 3 'Remotes: where policies come from' "$(fleet_remotes | cut -f 1 | tr '\n' ' ' | sed 's/ $//')" menu
+		item 4 'GitHub: deploys from Actions' "$(fleet_runner)" menu
+		item 5 'Plan: show what a deploy would change'
+		item 6 'Deploy from this machine'
+		item 7 "Commit$([ "$changed" -eq 0 ] || printf ' the %s files changed' "$changed")"
+		item 8 'Control page: the machine that serves it, for every firewall' "$(c=$(fleet_control); printf '%s' "${c:-none}")" value
+		item 9 'Immutable mode: the control page changes nothing' "$(r=$(fleet_immutable); printf '%s' "${r:-false}")" flag
+		leave q quit
+		choose
+		case $answer in
+		1) menu_machines ;;
+		2) menu_groups ;;
+		3) menu_remotes ;;
+		4) menu_github ;;
+		5) menu_deploy plan ;;
+		6) menu_deploy deploy ;;
+		7)
+			[ "$changed" -gt 0 ] || {
+				say "$(note 'nothing to commit')"
+				continue
+			}
+			menu_commit
+			;;
+		8)
+			asked "Which machine serves the control page: $(host_names | tr '\n' ' ' | sed 's/ $//'). A - is none." "$(fleet_control)"
+			case $answer in
+			'') continue ;;
+			-) fleet_control_save '' ;;
+			*)
+				host_names | grep -qxF "$answer" || {
+					say "$(warn "$answer is not a machine of this fleet")"
+					continue
+				}
+				fleet_control_save "$answer"
+				say "$(note "the others listen for $answer on the address inventory/ has for them, with no login: let only $answer reach port 9477 there")"
+				;;
+			esac
+			;;
+		9) fleet_immutable_save "$([ "$(fleet_immutable)" = true ] && printf false || printf true)" ;;
+		q | b)
+			# As the kernel's asks on the way out whether to save.
+			[ "$changed" -eq 0 ] || ! agreed "$changed files changed and are not committed, and a deploy sends only what is. Commit them?" || menu_commit
+			return 0
+			;;
+		esac
+	done
+}
+
+menuconfig() {
+	text=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-T | --text) text=1 ;;
+		-*) die "pfw menuconfig takes -T, for menus as lines of text, and a directory" ;;
+		*)
+			[ -z "$FLEET" ] || usage
+			FLEET=$1
+			;;
+		esac
+		shift
+	done
+	[ "$format" != json ] || die "pfw menuconfig talks to a person: there is no --json for it"
+
+	if [ -z "$text" ] && [ -t 0 ] && [ -t 1 ]; then
+		ui=$(command -v dialog >/dev/null 2>&1 && printf dialog || { command -v whiptail >/dev/null 2>&1 && printf whiptail; }) || ui=''
+		[ -n "$ui" ] || caution "neither dialog nor whiptail is installed, so the menus are lines of text: either one makes them full-screen"
+	fi
+	m_rows=$(mktemp) m_seen=$(mktemp)
+	[ -n "$ui" ] || {
+		trap 'rm -f "$m_rows" "$m_seen"' EXIT
+		menu_main
+		return
+	}
+
+	# Full-screen: nothing is painted, and what would be printed is kept.
+	format=plain
+	notes=$(mktemp) m_items=$(mktemp) m_result=$(mktemp)
+	# Whatever ends it, the screen goes back, with what was left unsaid.
+	trap 'clear >/dev/tty 2>/dev/null; cat "$notes" >/dev/tty 2>/dev/null; rm -f "$notes" "$m_items" "$m_result" "$m_rows" "$m_seen"' EXIT
+	trap 'box_again=1' WINCH
+	# A box is waited on, not run, so a Ctrl-C has to take it down by hand.
+	trap '[ -z "${box_pid:-}" ] || kill "$box_pid" 2>/dev/null; exit 130' INT TERM
+	menu_main >"$notes" 2>&1
+}
+
 # ---- main -------------------------------------------------------------------
 
 if [ -n "$wants_version" ] || [ "${1:-}" = version ]; then
@@ -1580,6 +3046,7 @@ verb=$1
 shift
 # What `enforce` was called before, kept for the scripts that still say it.
 [ "$verb" != unshadow ] || verb=enforce
+[ -z "$FLEET" ] || [ "$verb" = hosts ] || [ "$verb" = menuconfig ] || [ "$verb" = __complete ] || die "-C names a fleet, and goes with hosts and menuconfig"
 
 if [ "$verb" = config ]; then
 	config "$@"
@@ -1595,6 +3062,19 @@ if [ "$verb" = remote ]; then
 	rm) remote_rm "$@" ;;
 	*) die "no such remote command: $action (add, ls, rm)" ;;
 	esac
+	exit 0
+fi
+
+if [ "$verb" = new ]; then
+	new_fleet "$@"
+	exit 0
+fi
+if [ "$verb" = hosts ]; then
+	hosts "$@"
+	exit 0
+fi
+if [ "$verb" = menuconfig ]; then
+	menuconfig "$@"
 	exit 0
 fi
 
