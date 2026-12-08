@@ -196,6 +196,14 @@ Turns on the dry run: verdicts are counted, nothing is blocked.
 
 Turns it off: verdicts are enforced.
 
+### `pfw offenders`
+
+Lists the source addresses the policies stopped, the most recent first, with
+how often and by which rule. Only packets a policy called `log()` for before
+deciding are listed: the firewall otherwise counts and keeps no address. The
+list is kept in memory, at most 1024 sources, and starts over with the
+firewall.
+
 ### `pfw enforce --confirm [TIME]`, `pfw apply POLICY --confirm [TIME]`
 
 The same, **on trial**: the change is made now and undone after `TIME`
