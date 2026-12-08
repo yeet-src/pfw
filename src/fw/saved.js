@@ -1,6 +1,6 @@
 /* What the firewall is set to, across restarts: the interfaces it is
  * attached to, the policies in place and where, the ones before them, the
- * knobs set per policy and whether it is in shadow mode. An isolate has no
+ * knobs set per policy, and whether it is in shadow mode. An isolate has no
  * storage, so the state is kept as a JavaScript module on the host: the
  * `pfw` command writes the module this service hands it, and the next start
  * imports it back.
@@ -39,6 +39,7 @@ export class SavedState {
       previous: firewall.previous && !firewall.previous.empty ? keptRules(firewall.previous) : null,
       knobs,
       shadow,
+      census: firewall.census.on ? { sources: firewall.census.sources, mark: firewall.census.mark } : null,
     })};\n`;
   }
 

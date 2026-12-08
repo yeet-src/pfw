@@ -17,7 +17,7 @@ import { CTL, FAILED, INIT, READY, REPLY, VIEW, message } from "#/worker/protoco
 const SAMPLE_MS = 1000;
 
 // The commands that only look. The rest are logged: `pfw logs` follows them.
-const READS = new Set(["status", "metrics", "interfaces", "check", "knobs", "saved", "offenders"]);
+const READS = new Set(["status", "metrics", "interfaces", "check", "knobs", "saved", "offenders", "census"]);
 
 /* Comes up as the `pfw` command last left it: on the interfaces it was attached to,
  * enforcing the policy it had. With nothing saved it attaches to the
@@ -33,7 +33,7 @@ async function bringUp({ ifaces, object, base, stateFile }) {
     return resolveInterfaces(ifaces);
   });
 
-  const firewall = new Firewall({ interfaces, object, base, knobs: saved?.knobs, shadow: saved?.shadow });
+  const firewall = new Firewall({ interfaces, object, base, knobs: saved?.knobs, shadow: saved?.shadow, census: saved?.census });
   await firewall.start();
   console.log(`pfw: attached to ${interfaces.map((i) => i.name).join(", ")}`);
 

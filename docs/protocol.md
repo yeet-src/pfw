@@ -46,6 +46,8 @@ A header line, ending in a newline:
 | `knobs` | `<0\|1>` | a policy's knobs |
 | `knob-set` | `<0\|1> <knob> <value>` | set one |
 | `knob-unset` | `<0\|1> <knob>` | back to its default |
+| `census` | | what each policy the census was given would have stopped, of the packets a tap policy copied: `on`, `sampled`, `skipped`, and `policies` with `hits`, `sources`, `cves`, `in_place` |
+| `census-on` | `<count> [mark=<word>]` then the sources, as for `check` | count with these policies; `mark` is the caller's word for the set, said back by `census`; `census-off` stops |
 | `offenders` | | the sources the policies stopped, the most recent first: only of packets a policy called `log()` for, kept in memory, at most 1024 |
 | `saved` | | the firewall's state, as a module to keep |
 

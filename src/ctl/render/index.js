@@ -17,7 +17,17 @@ const offenders = ({ offenders }, p) =>
     ? p.label("no source has been logged: a policy lists the ones it stops by calling log() before it decides")
     : offenders.map((o) => `${p.strong(o.source.padEnd(39))}  ${String(o.events).padStart(7)}  ${Object.keys(o.rules).join(", ")}`).join("\n");
 
-const VIEWS = { status, catalog, interfaces, knobs, metrics, offenders, saved };
+// What each policy would have stopped of the copies, the most first.
+function census({ census: c }, p) {
+  if (!c.on) return p.label("the census is off: on, it counts what each pulled policy would stop, of the packets a tap policy copies");
+  const head = `${p.label("census")}  ${p.value(String(c.sampled))} packets run through ${c.policies.length} policies${c.skipped ? `, ${c.skipped} over the budget skipped` : ""}`;
+  const hit = c.policies.filter((policy) => policy.hits > 0);
+  if (hit.length === 0) return `${head}\n${p.label("none of them would have stopped any")}`;
+  return [head, ...hit.map((policy) =>
+    `${String(policy.hits).padStart(8)}  ${p.strong(policy.name)}${policy.in_place ? `  ${p.ok("in place")}` : ""}${policy.cves.length ? `  ${p.tag(policy.cves.join(" "))}` : ""}  ${policy.sources} ${policy.sources === 1 ? "address" : "addresses"}`)].join("\n");
+}
+
+const VIEWS = { status, catalog, interfaces, knobs, metrics, offenders, census, saved };
 
 export function render({ view, data, notice }, format) {
   const p = palette(format === "tty");
