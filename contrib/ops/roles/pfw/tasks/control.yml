@@ -1,0 +1,136 @@
+# One machine serves the control page, and through it every firewall of the
+# fleet is seen and changed. That machine opens a listener for the page, on
+# a port of its own, and mounts there the page at / and a route named
+# /fw/NAME/ctl for each machine: its own firewall's, and for another a
+# forward to that machine's control route. Every other machine opens a
+# listener that carries the control route and nothing else, on the address
+# the fleet knows it by.
+#
+# The control route has no login. Who reaches that listener controls the
+# firewall: let in the serving machine and nothing else, with the network's
+# own access rules.
+#
+# Routes and units added to a running service are gone when `pfw up` applies
+# the service again, as an upgrade does: the next deploy puts them back.
+# yeet adds a unit to a running service and takes none away, so a listener
+# that is no longer wanted stays bound and answers nothing: its routes are
+# what is taken away.
+- name: Make the control page match
+  # As cmd: the words of a script are not Ansible's to split.
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      settings=$(pfw --no-color config)
+      yeet=$(printf '%s\n' "$settings" | awk '$1 == "yeet" { print $2 }')
+      service=$(printf '%s\n' "$settings" | awk '$1 == "service" { print $2 }')
+      source=$(printf '%s\n' "$settings" | awk '$1 == "source" { print $2 }')
+      serves={{ (pfw_control_page == inventory_hostname) | ternary('yes', 'no') }}
+      listens={{ (pfw_control_page | length > 0 and pfw_control_page != inventory_hostname) | ternary('yes', 'no') }}
+      port={{ pfw_port | quote }}
+      # The portal the page is given: `view` answers what looks and refuses what changes.
+      portal={{ (pfw_control_immutable | bool) | ternary('view', 'ctl') }}
+      tree=$("$yeet" service tree "$service")
+      changed() { echo PFW_CHANGED; }
+
+      # A listener unit's address, and the routes mounted on it.
+      bound() { printf '%s\n' "$tree" | sed -n "s|^.*─$1 web-server http://||p"; }
+      routes() { printf '%s\n' "$tree" | awk -v at="─$1 web-server " '/ web-server / { on = index($0, at) > 0; next } / isolate / { on = 0 } on'; }
+      # Opens the listener $1 at $2, or stops where it is bound elsewhere.
+      listener() {
+        has=$(bound "$1")
+        if [ -z "$has" ]; then
+          "$yeet" service unit add "$service/$1" --web-server "http://$2" >/dev/null
+          changed
+        elif [ "$has" != "$2" ]; then
+          echo "the $1 listener is on $has and $2 is wanted: with the firewall down (pfw down), run $yeet service unit remove $service/$1, then pfw up and deploy again" >&2
+          exit 1
+        fi
+      }
+
+      # The listener for the machine that serves the page.
+      open=$(routes control | sed -n 's|^.*GET /ctl \([a-z]*\)@keeper.*|\1|p')
+      if [ "$listens" = yes ]; then
+        address={{ pfw_control_listen | quote }}
+        [ -n "$address" ] || address=$(getent ahostsv4 {{ ansible_host | default(inventory_hostname) | quote }} | awk 'NR == 1 { print $1 }')
+        [ -n "$address" ] || { echo "no address to listen on: set pfw_control_listen" >&2; exit 1; }
+        listener control "$address:$port"
+        if [ "$open" != "$portal" ]; then
+          [ -z "$open" ] || "$yeet" service unmount "$service/control" -L /ctl >/dev/null
+          "$yeet" service mount "$service/control" -L /ctl -t keeper -p "$portal" -d "Control, for the machine that serves the control page" >/dev/null
+          changed
+        fi
+      elif [ -n "$open" ]; then
+        "$yeet" service unmount "$service/control" -L /ctl >/dev/null
+        changed
+      fi
+
+      # The page, and a route for each firewall, on a listener of their own.
+      want=$(mktemp) have=$(mktemp)
+      trap 'rm -f "$want" "$have"' EXIT
+      page=''
+      if [ "$serves" = yes ]; then
+        page=$source/web
+        [ -f "$page/index.html" ] || { echo "this pfw has no control page ($page): upgrade pfw on this machine" >&2; exit 1; }
+        listener page {{ (pfw_control_page_listen ~ ':' ~ pfw_control_page_port) | quote }}
+        cat >"$want" <<'ROUTES'
+      {% for each in groups['all'] | sort %}
+      /fw/{{ each }}/ctl {{ (each == inventory_hostname) | ternary((pfw_control_immutable | bool) | ternary('view', 'ctl') ~ '@keeper', 'ws://' ~ (hostvars[each].ansible_host | default(each)) ~ ':' ~ pfw_port ~ '/ctl') }}
+      {% endfor %}
+      ROUTES
+      fi
+      # The policies this machine has pulled from git, for the page to offer:
+      # what pfw ls says of them, and the source of each at its remote's pin.
+      # yeet serves files from inside the service's directory and nowhere
+      # else, so that is where they are kept, written as its owner.
+      catalog=$source/policies
+      as=''
+      [ -w "$source" ] || as='sudo -n'
+      listed=$(routes page | sed -n 's|^.*GET /policies => ||p')
+      if [ "$serves" = yes ]; then
+        cache=$(printf '%s\n' "$settings" | awk '$1 == "cache" { print $2 }')
+        next=$(mktemp -d)
+        pfw --json ls >"$next/index.json"
+        (cd "$cache/remotes" && find . -name '*.pfc' -not -path '*/.git/*') | while read -r each; do
+          mkdir -p "$next/src/$(dirname "$each")"
+          cp "$cache/remotes/$each" "$next/src/$each"
+        done
+        if diff -rq "$next" "$catalog" >/dev/null 2>&1; then rm -rf "$next"; else
+          chmod -R a+rX "$next"
+          $as rm -rf "$catalog"
+          $as cp -R "$next" "$catalog"
+          rm -rf "$next"
+          changed
+        fi
+        if [ "$listed" != "$catalog" ]; then
+          [ -z "$listed" ] || "$yeet" service unmount "$service/page" -L /policies >/dev/null
+          "$yeet" service mount "$service/page" -L /policies -S "$catalog" >/dev/null
+          changed
+        fi
+      elif [ -n "$listed" ]; then
+        "$yeet" service unmount "$service/page" -L /policies >/dev/null
+        changed
+      fi
+
+      routes page | sed -n -e 's|^.*GET \(/fw/[^ ]*/ctl\) -> \([^ ]*\).*|\1 \2|p' -e 's|^.*GET \(/fw/[^ ]*/ctl\) \([a-z]*@keeper\).*|\1 \2|p' >"$have"
+      served=$(routes page | sed -n 's|^.*GET / => ||p')
+      if [ "$served" != "$page" ]; then
+        [ -z "$served" ] || "$yeet" service unmount "$service/page" -L / >/dev/null
+        [ -z "$page" ] || "$yeet" service mount "$service/page" -L / -S "$page" >/dev/null
+        changed
+      fi
+      while read -r path to; do
+        grep -qxF "$path $to" "$want" || { "$yeet" service unmount "$service/page" -L "$path" >/dev/null; changed; }
+      done <"$have"
+      while read -r path to; do
+        [ -n "$path" ] || continue
+        grep -qxF "$path $to" "$have" && continue
+        name=${path#/fw/} name=${name%/ctl}
+        case $to in
+        *@keeper) "$yeet" service mount "$service/page" -L "$path" -t keeper -p "${to%@keeper}" -d "Control of the firewall on $name" >/dev/null ;;
+        *) "$yeet" service mount "$service/page" -L "$path" -U "$to" -d "Control of the firewall on $name" >/dev/null ;;
+        esac
+        changed
+      done <"$want"
+    executable: /bin/bash
+  register: pfw_control
+  changed_when: "'PFW_CHANGED' in pfw_control.stdout"

@@ -1,0 +1,16 @@
+# ansible-playbook playbooks/rollback.yml --limit HOST
+#
+# Undoes the last change on the hosts named: a pending trial, else back to
+# the policies before. The next deploy puts the repository's state back, so
+# revert the commit as well.
+- name: Roll back
+  hosts: "{{ ansible_limit | default('none') }}"
+  gather_facts: false
+  tasks:
+    - name: Undo the last change
+      ansible.builtin.command: pfw --no-color rollback
+      register: pfw_rolled
+
+    - name: Show it
+      ansible.builtin.debug:
+        msg: "{{ pfw_rolled.stdout_lines }}"

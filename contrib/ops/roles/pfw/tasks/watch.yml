@@ -1,0 +1,80 @@
+# The census. The service holds it and cannot write to the host, so it is
+# asked what it has, told only what differs, and the state is saved by
+# `pfw` at the end.
+#
+# The census has no `pfw` verb: it is spoken to on the
+# control route, as the control page does. An answer can be lost on its way
+# back (see `dial` in pfw), so a question is asked again; every command here
+# says how things are to be, and saying it twice changes nothing more.
+- name: Make the census match
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      settings=$(pfw --no-color config)
+      yeet=$(printf '%s\n' "$settings" | awk '$1 == "yeet" { print $2 }')
+      cache=$(printf '%s\n' "$settings" | awk '$1 == "cache" { print $2 }')
+      url=$(printf '%s\n' "$settings" | awk '$1 == "url" { print $2 }')
+      census={{ (pfw_census | bool) | ternary('yes', 'no') }}
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"' EXIT
+      changed() { echo PFW_CHANGED; }
+
+      # The request in the file $1, and the JSON it is answered with.
+      ask() {
+        tries=0
+        while [ "$tries" -lt 5 ]; do
+          tries=$((tries + 1))
+          reply=$(timeout 100 "$yeet" dial "$url" <"$1" 2>/dev/null) || true
+          case $reply in
+          '{"ok":true'*'}') printf '%s\n' "$reply"; return 0 ;;
+          '{"ok":false'*) echo "pfw refused $(head -n 1 "$1"): $reply" >&2; exit 1 ;;
+          esac
+          sleep 1
+        done
+        echo "pfw did not answer $(head -n 1 "$1") at $url" >&2
+        exit 1
+      }
+      say() { printf '%s\n' "$1" >"$work/said"; ask "$work/said"; }
+      # One thing out of an answer, by the Python that reads it from `d`.
+      of() { python3 -c 'import json, sys; d = json.load(sys.stdin); print('"$1"')'; }
+
+      # The census: every policy of every remote this machine has pulled,
+      # under the name it would be in place by, but the tap itself. The mark
+      # is a digest of what is sent, so a pin that moves sends them again
+      # and a deploy that changes nothing leaves the counts alone.
+      have=$(say census | of '("on " + str(d["census"].get("mark"))) if d["census"]["on"] else "off"')
+      touched=no
+      if [ "$census" = yes ]; then
+        count=0
+        : >"$work/sources"
+        for dir in "$cache"/remotes/*/; do
+          [ -d "$dir" ] || continue
+          remote=$(basename "$dir")
+          rev=$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || true)
+          find "$dir" -name '*.pfc' -not -path '*/.git/*' | sort >"$work/files"
+          while IFS= read -r file; do
+            path=${file#"$dir"}
+            case $path in census/tap.pfc | */census/tap.pfc) continue ;; esac
+            count=$((count + 1))
+            printf '%s %s:%s%s\n' "$(($(wc -c <"$file")))" "$remote" "$path" "${rev:+@$rev}" >>"$work/sources"
+            cat "$file" >>"$work/sources"
+          done <"$work/files"
+        done
+        [ "$count" -gt 0 ] || { echo "pfw_census is on and this machine has pulled no policies to count with" >&2; exit 1; }
+        mark=$(sha256sum <"$work/sources" | cut -c 1-16)
+        if [ "$have" != "on $mark" ]; then
+          { printf 'census-on %s mark=%s\n' "$count" "$mark"; cat "$work/sources"; } >"$work/census"
+          ask "$work/census" >/dev/null
+          changed
+          touched=yes
+        fi
+      elif [ "$have" != off ]; then
+        say census-off >/dev/null
+        changed
+        touched=yes
+      fi
+
+      [ "$touched" = no ] || pfw --no-color save >/dev/null
+    executable: /bin/bash
+  register: pfw_watch
+  changed_when: "'PFW_CHANGED' in pfw_watch.stdout"

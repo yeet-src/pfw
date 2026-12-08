@@ -68,6 +68,18 @@ network's access rules letting in the serving machine and nothing else.
 Whoever reaches the serving machine's port then controls every firewall it
 forwards to, so that port is the one to guard.
 
+### Immutable mode
+
+A fleet that is changed through its repository and nowhere else can give
+the page a route that only looks, which is immutable mode:
+`pfw_control_immutable: true`, or the
+first menu of `pfw menuconfig`. The deploy then mounts the keeper's `view`
+portal for the page on every machine, and it refuses every command that
+changes the firewall ([the protocol](protocol.md#immutable-mode)).
+Whoever reaches the page can read it, the addresses the policies stopped
+included, and change nothing; who changed a firewall is the author of a
+commit. `pfw` on the machine itself is as it was.
+
 ## What pfw needs to run
 
 - The firewall runs inside yeet's service, with the privilege to attach to

@@ -1,0 +1,19 @@
+# ansible-playbook playbooks/deploy.yml                 every machine
+# ansible-playbook playbooks/deploy.yml --limit edge    one group, or one host
+# ansible-playbook playbooks/deploy.yml --check --diff  the plan, changing nothing
+- name: Canaries
+  hosts: canary
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - pfw
+
+- name: Every other machine
+  hosts: all:!canary
+  gather_facts: false
+  serial:
+    - "25%"
+    - "100%"
+  max_fail_percentage: 0
+  roles:
+    - pfw

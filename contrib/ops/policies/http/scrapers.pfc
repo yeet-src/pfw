@@ -1,0 +1,12 @@
+// @description Resets known scrapers on a web port by user-agent.
+// @tags http, scrapers
+// @knob port  The port to guard.
+//
+// Matches GPTBot, ClaudeBot and Bytespider, case-insensitively.
+nocase;
+pattern gptbot = "GPTBot", claudebot = "ClaudeBot", bytespider = "Bytespider";
+filter {
+  if (dport != knob("port") ?? 80) decide pass;
+  if (scan(payload, 1460) & (gptbot | claudebot | bytespider)) decide rst("scraper", 60);
+  decide pass;
+}

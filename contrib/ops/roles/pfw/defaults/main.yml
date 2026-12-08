@@ -1,0 +1,49 @@
+pfw_remote: ops
+pfw_trial: 10m
+pfw_shadow: true
+pfw_default: ""
+pfw_routes: []
+pfw_first: []
+pfw_knobs: {}
+
+# Other repositories of policies, by the name they are used under, each
+# with its url and the ref it is pinned to.
+pfw_remotes: {}
+
+# URLs asked from where the deploy runs, and commands run on the host.
+pfw_health_urls: []
+pfw_health_commands: []
+
+# The one machine whose pfw serves the control page, for every firewall of
+# the fleet. Empty: no machine does.
+pfw_control_page: ""
+
+# Where that machine serves it: a listener of its own, apart from pfw's
+# port. Loopback is reached through SSH; another address opens the page,
+# and with it every firewall, to whoever reaches that address.
+pfw_control_page_listen: 127.0.0.1
+pfw_control_page_port: 7777
+
+# Immutable mode. True, the route the page is given on every
+# machine answers what reads and refuses what changes: the firewalls are
+# changed through this repository and nowhere else, and each change has an
+# author, a review and a deploy to its name. `pfw` on a machine, over SSH,
+# is not touched by it: that is how the deploy itself works.
+pfw_control_immutable: false
+
+# With pfw_census the tap, policies/census/tap.pfc, is run first, and every
+# policy the machine has pulled counts what it would stop of the packets it
+# copies: on the machine, for the control page to show, and sent nowhere.
+pfw_census: false
+
+# pfw's port on a machine, and the address a machine that does not serve the
+# page listens on for the one that does: by default the one its name in
+# inventory/ resolves to, there.
+pfw_port: 9477
+pfw_control_listen: ""
+
+# Where this repository is kept on a host, for pfw to clone from.
+pfw_ops_dir: "~/.local/share/pfw-ops"
+
+# This repository's root, on the machine the deploy runs from.
+pfw_ops_root: "{{ playbook_dir | dirname }}"

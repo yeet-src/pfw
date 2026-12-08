@@ -1,0 +1,13 @@
+# ansible-playbook playbooks/status.yml [--limit HOST]
+- name: What every firewall is doing
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Ask pfw
+      ansible.builtin.shell: pfw --no-color status; pfw --no-color remote ls
+      changed_when: false
+      register: pfw_status
+
+    - name: Show it
+      ansible.builtin.debug:
+        msg: "{{ pfw_status.stdout_lines }}"

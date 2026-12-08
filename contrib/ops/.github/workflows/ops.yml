@@ -1,0 +1,68 @@
+name: ops
+
+# Run by hand, from the Actions tab: one action, on every machine or the
+# ones named.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        required: true
+        default: status
+        options: [status, plan, deploy, rollback]
+      limit:
+        description: A host or a group, as in the inventory. Empty is every machine; rollback needs one.
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A runner of your own may have no Ansible, no pip and no venv, and
+      # nothing here may use sudo: uv brings a Python of its own.
+      - uses: astral-sh/setup-uv@v7
+      - name: Ansible
+        run: |
+          # A runner of your own keeps its temp directory from one job to the next.
+          rm -rf "$RUNNER_TEMP/ansible"
+          uv venv --quiet --python 3.13 "$RUNNER_TEMP/ansible"
+          uv pip install --quiet --python "$RUNNER_TEMP/ansible/bin/python" ansible-core
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+      - name: The deploy key
+        env:
+          PFW_DEPLOY_KEY: ${{ secrets.PFW_DEPLOY_KEY }}
+        run: |
+          # Not in ~/.ssh: on a runner of your own that is somebody's key.
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$PFW_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          echo "ANSIBLE_PRIVATE_KEY_FILE=$RUNNER_TEMP/deploy_key" >> "$GITHUB_ENV"
+      - name: Run it
+        env:
+          ACTION: ${{ inputs.action }}
+          LIMIT: ${{ inputs.limit }}
+          ANSIBLE_FORCE_COLOR: "0"
+        run: |
+          set -o pipefail
+          case $ACTION in
+          status) set -- playbooks/status.yml ;;
+          plan) set -- playbooks/deploy.yml --check --diff ;;
+          deploy) set -- playbooks/deploy.yml --diff ;;
+          rollback)
+            [ -n "$LIMIT" ] || { echo "::error::rollback needs a host or a group"; exit 1; }
+            set -- playbooks/rollback.yml
+            ;;
+          esac
+          ansible-playbook "$@" ${LIMIT:+--limit "$LIMIT"} | tee out.txt
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
