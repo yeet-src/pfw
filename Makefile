@@ -179,6 +179,7 @@ ZSH_COMPLETION  := share/zsh/site-functions/_pfw
 install: all
 	$(call step,install,$(BINDIR)/pfw,$(AS_OWNER) install -D -m 0755 bin/pfw $(BINDIR)/pfw)
 	$(call step,install,$(SHAREDIR),$(AS_OWNER) install -D -m 0644 -t $(SHAREDIR) $(BUNDLES) && $(AS_OWNER) install -D -m 0644 dist/bin/vm.bpf.o $(SHAREDIR)/bin/vm.bpf.o && $(AS_OWNER) install -D -m 0644 dist/service.toml $(SHAREDIR)/service.toml && $(AS_OWNER) rm -rf $(SHAREDIR)/web && $(AS_OWNER) cp -R dist/web $(SHAREDIR)/web)
+	$(call step,install,$(SHAREDIR)/ops,$(AS_OWNER) rm -rf $(SHAREDIR)/ops && $(AS_OWNER) cp -R contrib/ops $(SHAREDIR)/ops)
 	$(call step,install,completions,$(AS_OWNER) install -D -m 0644 completions/pfw.bash $(DESTDIR)$(PREFIX)/$(BASH_COMPLETION) && $(AS_OWNER) install -D -m 0644 completions/_pfw $(DESTDIR)$(PREFIX)/$(ZSH_COMPLETION))
 
 uninstall:
@@ -201,6 +202,7 @@ pkg: all
 		&& $(ESBUILD) $(ENTRIES) $(ESBUILD_FLAGS) --minify --outdir=$(STAGE)/share/$(NAME) \
 		&& cp dist/bin/vm.bpf.o $(STAGE)/share/$(NAME)/bin/ && cp dist/service.toml $(STAGE)/share/$(NAME)/ \
 		&& cp -R dist/web $(STAGE)/share/$(NAME)/web \
+		&& cp -R contrib/ops $(STAGE)/share/$(NAME)/ops \
 		&& install -m 0755 bin/pfw $(STAGE)/bin/pfw \
 		&& install -D -m 0644 completions/pfw.bash $(STAGE)/$(BASH_COMPLETION) \
 		&& install -D -m 0644 completions/_pfw $(STAGE)/$(ZSH_COMPLETION) \

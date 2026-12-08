@@ -1,7 +1,7 @@
 # Command reference
 
 ```
-pfw [--json | --color | --no-color] COMMAND [ARGS]
+pfw [-C DIR] [--json | --color | --no-color] COMMAND [ARGS]
 ```
 
 `pfw help` prints a summary, with your own settings filled in.
@@ -263,10 +263,153 @@ Back to the default.
 The keys are `url`, `service`, `source`, `cache` and `yeet`. See
 [Configuration](configuration.md).
 
+## A fleet
+
+Many firewalls, kept in one git repository and deployed over SSH with
+Ansible. These commands write files in that repository and ask no firewall
+anything. Its own `README.md` covers the deploy and what GitHub needs.
+
+### `pfw new DIR`
+
+Makes the repository at `DIR`, which must be empty or not there yet: an
+example group and policy, the Ansible playbooks, the GitHub workflows and a
+guide for an agent adding rules. It is a git repository with nothing
+committed. Its `mon/` runs Prometheus and Grafana for the fleet with
+`make mon`, scraping each machine over SSH.
+
+### `pfw menuconfig [-T] [DIR]`
+
+Sets a fleet up from menus, making it first when `DIR` is not there. With
+no `DIR` it works in the fleet the current directory is in.
+
+On a terminal the menus are full-screen, as the kernel's `make menuconfig`
+is, and read as its do: a row ending in `--->` leads to another menu, `[*]`
+and `[ ]` are a setting that Enter turns on and off, `(value)` is one that
+Enter asks for, and any other row does something. Arrows move, Enter
+selects, and Escape goes back. Each machine and each remote is a row of its
+own. Every change is written to the fleet's files as it is made, and on the
+way out it asks whether to commit what changed. They are drawn by `dialog`, or by `whiptail` where that is what is
+installed. `-T` gives the same menus as lines of text, answered a line at a
+time. That is also what you get with neither installed, and when the input
+is not a terminal, so a script can give the answers.
+
+| menu | what it does |
+|---|---|
+| machines | add one, import from Tailscale or AWS, tag, untag, remove |
+| control page | names the one machine whose pfw serves the control page, for every firewall of the fleet |
+| groups | for each group or tag: enforce or rehearse, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census (see [the census](census.md)) |
+| remotes | the other repositories of policies, and the commit each is pinned to |
+| github | where the repository is pushed, what the workflows run on, the deploy key secret, the `production` environment |
+| plan, deploy | what a deploy would change, and the deploy, with Ansible |
+| commit | commit what the menus changed |
+
+Every answer is written to the fleet's files as it is given, so
+`git diff` shows what the menus did and `git checkout` undoes it. A group's
+file is rewritten in the menu's own shape: the comments above its settings
+go, and a setting the menu does not know is kept.
+
+Policies are chosen from the fleet's own and from the remotes pulled on
+this machine (`pfw pull`), with what each says about itself; any other is
+named as `REMOTE:PATH`. The deploy key and the environment are set through
+the `gh` command, and only when you choose them.
+
+### `pfw hosts add NAME [USER@]ADDRESS[:PORT] [--group GROUP] [--tag TAG]... [--canary] [--no-scan]`
+
+Adds a machine, as `inventory/NAME.yml`.
+
+- `--group` is the group that says what the machine runs, in
+  `inventory/group_vars/GROUP.yml`. It can be left out while the fleet has
+  one group. A group that is new gets a file that only rehearses.
+- `--canary` makes it one of the machines a deploy reaches first.
+- `--tag` marks it, as `prod` or `stage` say. It can be given more than
+  once, or as `--tag prod,web`. See `pfw hosts tag`.
+- The machine's SSH host key is fetched with `ssh-keyscan` and added to
+  `known_hosts`, which the deploy holds every machine to. Check the key is
+  the one you expect. `--no-scan` leaves that to you.
+
+### `pfw hosts ls [--tag TAG]`
+
+The machines: where each is, its group, whether it is a canary, and its
+tags. `--tag` lists only the machines with that tag.
+
+### `pfw hosts tag TAG NAME...`, `pfw hosts untag TAG NAME...`
+
+Marks machines with a tag of your own, or takes it off. A name may be a
+pattern, in quotes: `pfw hosts tag prod 'nginx-*' bastion`.
+
+A tag is letters, digits and underscore. It is a group to Ansible, so:
+
+- **a deploy can be limited to it:**
+  `ansible-playbook playbooks/deploy.yml --limit prod`, or the `limit` box
+  of the ops workflow;
+- **it can have settings of its own**, in `inventory/group_vars/TAG.yml`:
+  `pfw_shadow: true` in `stage.yml` has every staging machine rehearse.
+  Where a tag and the machine's group both set the same thing, give the
+  one that should win `ansible_group_priority: 10` in its file.
+
+A tag cannot have the name of a group machines are in, and `canary` is the
+tag `--canary` gives.
+
+### `pfw hosts rm NAME`
+
+Takes a machine out, and its key out of `known_hosts`. Its firewall is left
+as it is.
+
+### `pfw hosts inventory tailscale [--tag TAG]`, `pfw hosts inventory aws [--tag KEY=VALUE] [--region REGION] [--private]`
+
+Lists what is out there and changes nothing: the machines `hosts import`
+would look at, each with its address, its Tailscale tags or its instance
+id, and whether the fleet already holds it. It works outside a fleet too,
+and then says nothing about one.
+
+```
+  web-1  web-1.tail1.ts.net  edge  in the fleet, in edge
+  db-1   100.64.0.3          offline
+1 not in the fleet: pfw hosts import tailscale adds them
+```
+
+### `pfw hosts import tailscale [NAME...] [--tag TAG]`
+
+Adds the Linux machines of your tailnet, this one included, each under the
+name Tailscale knows it by and at its MagicDNS name, or at its Tailscale
+address when it has none. `--tag edge`
+takes only the machines tagged `tag:edge`. It reads `tailscale status`, so
+Tailscale has to be running and logged in here, and it needs `jq`.
+
+### `pfw hosts import aws [NAME...] [--tag KEY=VALUE] [--region REGION] [--private]`
+
+Adds the running EC2 instances, each by its `Name` tag, or its instance id
+when it has none, at its public address. `--private` takes the private
+address instead, which is also used for an instance with no public one.
+`--tag role=edge` takes only the instances with that tag. It asks the `aws`
+command, with the account and the region that is set up to use.
+
+Names narrow either import, and `hosts inventory`, to those machines. A
+name may be a pattern, in quotes so the shell leaves it alone:
+`pfw hosts import tailscale 'nginx-*' bastion`.
+
+Both imports take the options of `hosts add` that apply to every machine:
+
+| option | effect |
+|---|---|
+| `--group GROUP` | the group the machines go in |
+| `--user USER` | the user SSH logs in as |
+| `--no-scan` | do not fetch SSH host keys |
+| `--dry-run` | list what would be added, and add nothing |
+
+A machine whose name is already in the fleet is left as it is, so an import
+can be run again to pick up new machines. It does not remove the ones that
+are gone: `pfw hosts rm` does. A name is put in lower case, with a dash for
+anything a file name cannot hold.
+
+`pfw hosts` works in the fleet the current directory is in. `-C DIR` names
+another: `pfw -C ~/fleet hosts ls`.
+
 ## Options
 
 | option | effect |
 |---|---|
+| `-C DIR` | the fleet `pfw hosts` works in, in place of the one the current directory is in |
 | `--json` | print the firewall's reply as JSON |
 | `--color` | color even when the output is not a terminal |
 | `--no-color` | never color; the `NO_COLOR` environment variable does the same |

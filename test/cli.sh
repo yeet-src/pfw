@@ -121,7 +121,7 @@ refuses 'upgrade refuses an option it does not know' 'pfw upgrade takes' pfw upg
 offers() { pfw __complete "$@" | flat; }
 
 said=$(offers '')
-for word in setup confirm rollback apply knob --json; do has "the commands offered include $word" " $said " " $word "; done
+for word in setup confirm rollback apply knob new hosts menuconfig --json; do has "the commands offered include $word" " $said " " $word "; done
 has 'global options are stepped over' " $(offers --json '') " ' status '
 has 'apply offers the policies and its options' "$(offers apply '')" 'local:baseline/pass.pfc local:http/web.pfc --confirm -f'
 has 'apply --confirm offers times, then the policies' "$(offers apply --confirm '')" '5m 10m 30m 1h local:baseline/pass.pfc'
@@ -145,6 +145,210 @@ has 'setup --policy offers the policies' "$(offers setup --policy '')" 'local:ht
 has 'uninstall offers its options' "$(offers uninstall '')" '--yes --purge'
 has 'a command with nothing to offer offers nothing' "[$(offers status '')]" '[]'
 if [ -d /sys/class/net ]; then has 'attach offers the interfaces' " $(offers attach '') " ' lo '; fi
+
+# A fleet: the repository `new` makes, and the machines `hosts` keeps in it.
+# --no-scan, so no machine is asked for its SSH host key.
+fleet="$root/fleet"
+has 'new makes a fleet' "$(pfw new "$fleet")" 'a fleet at'
+for made in playbooks/deploy.yml roles/pfw/tasks/main.yml library/pfw_state.py inventory/group_vars/edge.yml policies/http/scrapers.pfc .github/workflows/deploy.yml AGENTS.md .git/HEAD; do
+	if [ -e "$fleet/$made" ]; then pass "the fleet has $made"; else fail "the fleet has no $made"; fi
+done
+refuses 'new leaves a directory that holds something alone' 'not empty' pfw new "$fleet"
+has 'a fleet starts with no hosts' "$(pfw -C "$fleet" hosts ls)" 'no hosts'
+has 'hosts add says where the host is and its group' "$(pfw -C "$fleet" hosts add edge-1 deploy@203.0.113.10:2222 --canary --no-scan)" 'edge-1 = deploy@203.0.113.10:2222  in edge, a canary'
+has 'a host is a file Ansible reads' "$(flat <"$fleet/inventory/edge-1.yml")" 'edge:   hosts:     edge-1:       ansible_host: 203.0.113.10       ansible_user: deploy       ansible_port: 2222 canary:   hosts:     edge-1:'
+has 'a group not there yet is made, rehearsing' "$(pfw -C "$fleet" hosts add build-1 10.0.4.20 --group internal --no-scan)" 'a new group: inventory/group_vars/internal.yml'
+has 'the new group only rehearses' "$(cat "$fleet/inventory/group_vars/internal.yml")" 'pfw_shadow: true'
+has 'hosts ls lists them with their groups' "$(pfw -C "$fleet" hosts ls | flat)" 'build-1  10.0.4.20                 internal   edge-1   deploy@203.0.113.10:2222  edge, a canary'
+has 'hosts finds the fleet from inside it' "$(cd "$fleet/policies" && pfw hosts ls)" 'edge-1'
+has 'an IPv6 address has no port taken from it' "$(pfw -C "$fleet" hosts add six root@2001:db8::1 --group edge --no-scan)" 'six = root@2001:db8::1  in edge'
+refuses 'two groups, and none said, is refused' 'say which group' pfw -C "$fleet" hosts add other 10.0.4.21 --no-scan
+refuses 'a host is added once' 'already a host named edge-1' pfw -C "$fleet" hosts add edge-1 10.0.0.1 --no-scan
+refuses 'a host name Ansible keeps is refused' 'keeps for itself' pfw -C "$fleet" hosts add all 10.0.0.1 --group edge --no-scan
+refuses 'a host name with a slash is refused' "a host's name is" pfw -C "$fleet" hosts add ../x 10.0.0.1 --group edge --no-scan
+refuses 'a group name with a dash is refused' "a group's name is" pfw -C "$fleet" hosts add y 10.0.0.1 --group my-group --no-scan
+refuses 'a port that is not a number is refused' 'a port is a number' pfw -C "$fleet" hosts add y 10.0.0.1:ssh --group edge --no-scan
+# Tags: marks of the person's own, each a group Ansible can be limited to.
+has 'hosts add takes tags' "$(pfw -C "$fleet" hosts add web-9 10.0.9.9 --group edge --tag prod,web --no-scan)" 'web-9 = 10.0.9.9  in edge  #prod #web'
+has 'a tag is a group in the host'"'"'s file' "$(flat <"$fleet/inventory/web-9.yml")" 'prod:   hosts:     web-9: web:   hosts:     web-9:'
+has 'hosts tag marks the hosts named, by pattern too' "$(pfw -C "$fleet" hosts tag stage 'build-*' six | flat)" 'build-1 tagged stage ✔ six tagged stage'
+has 'tagging again says so and changes nothing' "$(pfw -C "$fleet" hosts tag stage six)" 'six is tagged stage already'
+has 'hosts ls shows the tags' "$(pfw -C "$fleet" hosts ls)" 'edge, a canary'
+has 'hosts ls --tag lists the hosts with it' "$(pfw -C "$fleet" hosts ls --tag stage | flat)" 'build-1  10.0.4.20         internal  #stage   six      root@2001:db8::1  edge  #stage'
+has 'hosts untag takes it off' "$(pfw -C "$fleet" hosts untag stage build-1)" 'build-1 no longer tagged stage'
+lacks 'and the file no longer has it' "$(cat "$fleet/inventory/build-1.yml")" 'stage'
+has 'the rest of the file is as it was' "$(flat <"$fleet/inventory/build-1.yml")" 'internal:   hosts:     build-1:       ansible_host: 10.0.4.20'
+has 'a tag nothing has lists nothing' "$(pfw -C "$fleet" hosts ls --tag nope)" 'no host is tagged nope'
+refuses 'a group is not a tag as well' 'cannot be a tag as well' pfw -C "$fleet" hosts tag edge six
+refuses 'a tag is not a group as well' 'cannot be a group as well' pfw -C "$fleet" hosts add z 10.0.0.9 --group prod --no-scan
+refuses 'a tag with a dash is refused' 'a tag is letters' pfw -C "$fleet" hosts tag my-tag six
+refuses 'tagging a host not there is refused' 'no host is named nobody' pfw -C "$fleet" hosts tag prod nobody
+has 'a tag with settings of its own is not a group to put hosts in' "$(printf 'pfw_shadow: false\n' >"$fleet/inventory/group_vars/prod.yml" && offers -C "$fleet" hosts add x --group '')" 'edge internal'
+has 'hosts tag offers the tags, then the hosts' "$(offers -C "$fleet" hosts tag '' | flat) / $(offers -C "$fleet" hosts tag prod '' | flat)" 'canary prod stage web / build-1 edge-1 six web-9'
+pfw -C "$fleet" hosts rm web-9 >/dev/null
+
+has 'hosts rm takes one out' "$(pfw -C "$fleet" hosts rm six)" 'removed six'
+lacks 'and it is gone from the list' "$(pfw -C "$fleet" hosts ls)" 'six'
+refuses 'hosts rm of a host not there is refused' 'no such host' pfw -C "$fleet" hosts rm six
+refuses 'hosts outside a fleet says so' 'is not a fleet' pfw -C "$root" hosts ls
+refuses '-C goes with hosts only' 'goes with hosts' pfw -C "$fleet" remote ls
+has 'hosts offers its commands' "$(offers hosts '')" 'add ls rm tag untag inventory import'
+has 'hosts import offers where from' "$(offers hosts import '')" 'tailscale aws'
+has 'hosts import aws offers its options' "$(offers -C "$fleet" hosts import aws '')" '--tag --group --user --no-scan --dry-run --region --private'
+
+# Importing asks the tailscale and aws commands. Here they are two scripts
+# that answer as the real ones do, so no tailnet or account is asked.
+mkdir -p "$root/stub"
+cat >"$root/stub/tailscale" <<'STUB'
+#!/bin/sh
+cat <<'JSON'
+{"Self": {"HostName": "Laptop", "DNSName": "laptop.tail1.ts.net.", "OS": "macOS", "TailscaleIPs": ["100.64.0.1"]},
+ "Peer": {
+  "a": {"HostName": "Web 1", "DNSName": "web-1.tail1.ts.net.", "OS": "linux", "TailscaleIPs": ["100.64.0.2"], "Tags": ["tag:edge"]},
+  "b": {"HostName": "db-1", "DNSName": "", "OS": "linux", "TailscaleIPs": ["100.64.0.3"]},
+  "d": {"HostName": "debian", "DNSName": "registry.tail1.ts.net.", "OS": "linux", "TailscaleIPs": ["100.64.0.5"], "Online": false},
+  "c": {"HostName": "phone", "DNSName": "phone.tail1.ts.net.", "OS": "iOS", "TailscaleIPs": ["100.64.0.4"]}}}
+JSON
+STUB
+cat >"$root/stub/aws" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >"$(dirname "$0")/aws.args"
+printf 'i-0aaa\tapi-1\t198.51.100.7\t10.0.1.7\n'
+printf 'i-0bbb\tNone\tNone\t10.0.1.8\n'
+STUB
+cat >"$root/stub/ssh-keyscan" <<'STUB'
+#!/bin/sh
+for last; do :; done
+printf '%s ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStub\n' "$last"
+STUB
+chmod +x "$root/stub/tailscale" "$root/stub/aws" "$root/stub/ssh-keyscan"
+imports() { PATH="$root/stub:$PATH" pfw -C "$fleet" hosts import "$@"; }
+
+if command -v jq >/dev/null 2>&1; then
+	said=$(imports tailscale --group tailnet --user deploy --dry-run)
+	has 'a dry run of an import says what it would add' "$said" 'would add web-1 = deploy@web-1.tail1.ts.net  in tailnet'
+	has 'a machine with no MagicDNS name is at its address' "$said" 'would add db-1 = deploy@100.64.0.3'
+	lacks 'only the Linux machines are imported' "$said" 'phone'
+	has 'a machine is named as Tailscale names it, not by its hostname' "$said" 'would add registry = deploy@registry.tail1.ts.net'
+	has 'names and patterns narrow an import' "$(imports tailscale 'web-*' db-1 --group tailnet --dry-run)" 'tailscale: 2 to add, 0 already here'
+	has 'and it counts them' "$said" 'tailscale: 3 to add, 0 already here'
+	refuses 'a name the tailnet does not have is refused' 'no machine named nope' imports tailscale nope --group tailnet --dry-run
+	lacks 'a dry run adds nothing' "$(pfw -C "$fleet" hosts ls)" 'web-1'
+	has 'a tag narrows a tailscale import' "$(imports tailscale --tag edge --group tailnet --no-scan)" 'tailscale: 1 added, 0 already here'
+	has 'the imported host is in the fleet' "$(pfw -C "$fleet" hosts ls)" 'web-1    web-1.tail1.ts.net'
+	has 'importing again skips what is here' "$(imports tailscale --group tailnet --no-scan)" 'tailscale: 2 added, 1 already here'
+else
+	printf 'skip  jq is not installed: the tailscale import\n'
+fi
+said=$(imports aws --tag role=edge --region eu-west-1 --group cloud --user admin --no-scan)
+has 'an AWS import adds an instance at its public address, by its Name' "$said" 'api-1 = admin@198.51.100.7  in cloud'
+has 'one with no Name or public address is its id, at the private one' "$said" 'i-0bbb = admin@10.0.1.8  in cloud'
+has 'aws is asked for the running instances with the tag, in the region' "$(cat "$root/stub/aws.args")" '--region eu-west-1 --filters Name=instance-state-name,Values=running Name=tag:role,Values=edge'
+has 'importing again from AWS skips both' "$(imports aws --group cloud --dry-run)" '0 to add, 2 already here'
+pfw -C "$fleet" hosts rm api-1 >/dev/null
+has '--private is the address inside the network' "$(imports aws --private --group cloud --no-scan)" 'api-1 = 10.0.1.7  in cloud'
+# Listing what is out there, which changes nothing.
+lists() { PATH="$root/stub:$PATH" pfw "$@"; }
+said=$(lists -C "$fleet" hosts inventory aws)
+has 'inventory lists an instance with its id, and says the fleet holds it' "$said" 'api-1   198.51.100.7  i-0aaa  in the fleet, in cloud'
+pfw -C "$fleet" hosts rm i-0bbb >/dev/null
+said=$(lists -C "$fleet" hosts inventory aws)
+has 'one the fleet does not hold has nothing after it' "$(printf '%s\n' "$said" | sed -n 2p)" 'i-0bbb  10.0.1.8      i-0bbb'
+has 'and inventory says how to add it' "$said" '1 not in the fleet: pfw hosts import aws adds them'
+has 'inventory needs no fleet' "$(cd "$root" && lists hosts inventory aws | flat)" 'api-1   198.51.100.7  i-0aaa   i-0bbb  10.0.1.8      i-0bbb'
+if command -v jq >/dev/null 2>&1; then
+	said=$(lists -C "$fleet" hosts inventory tailscale)
+	has 'inventory lists the tailnet with its tags' "$said" 'web-1     web-1.tail1.ts.net     edge  in the fleet, in tailnet'
+	has 'a machine that is offline is said to be' "$said" 'registry.tail1.ts.net  offline'
+	has 'a name narrows the list' "$(lists -C "$fleet" hosts inventory tailscale 'reg*' | grep -c .)" '1'
+	has 'a tag narrows it' "$(lists -C "$fleet" hosts inventory tailscale --tag edge | grep -c .)" '1'
+fi
+refuses 'inventory of somewhere else is refused' 'tailscale or aws' lists hosts inventory gcp
+has 'inventory offers where from' "$(offers hosts inventory '')" 'tailscale aws'
+
+pfw -C "$fleet" hosts rm api-1 >/dev/null
+has 'an import that fetches host keys adds the machine' "$(imports aws api-1 --group cloud)" 'aws: 1 added, 0 already here'
+has 'and its key is in known_hosts' "$(cat "$fleet/known_hosts")" '198.51.100.7 ssh-ed25519'
+refuses 'an AWS tag without a value is refused' 'KEY=VALUE' imports aws --tag edge --group cloud
+refuses 'an import from somewhere else is refused' 'tailscale or aws' imports gcp
+refuses '--region goes with aws' 'go with aws' imports tailscale --region eu-west-1 --group cloud
+has 'hosts rm offers the hosts' " $(offers -C "$fleet" hosts rm '') " ' build-1 '
+has 'hosts add offers its options' "$(offers -C "$fleet" hosts add '')" '--group --tag --canary --no-scan'
+has 'hosts add --group offers the groups' "$(offers -C "$fleet" hosts add x --group '')" 'edge internal'
+
+has 'a new fleet has the monitoring to run beside it' "$(ls "$fleet/mon")" 'docker-compose.yml'
+has 'and a dashboard of the whole fleet, which is JSON' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uid"])' "$fleet/mon/grafana/dashboards/fleet.json" 2>&1)" 'pfw-fleet'
+# But for where it opens: mon/ has minutes of samples, not hours.
+opens() { grep -v '^  "refresh": \|^    "from": ' "$1"; }
+[ "$(opens "$here/contrib/grafana/pfw.json")" = "$(opens "$here/contrib/ops/mon/grafana/dashboards/pfw.json")" ] && pass 'the dashboard in mon/ is the one in contrib/grafana' || fail 'the dashboard in mon/ is not the one in contrib/grafana: copy it over'
+cmp -s "$here/contrib/prometheus/alerts.yml" "$here/contrib/ops/mon/prometheus/alerts.yml" && pass 'the alerts in mon/ are the ones in contrib/prometheus' || fail 'the alerts in mon/ are not the ones in contrib/prometheus: copy them over'
+
+# menuconfig: the fleet set up from menus, its answers given here a line each.
+menu="$root/menu"
+answers() { printf '%s\n' "$@" | PATH="$root/stub:$PATH" pfw menuconfig "$menu" 2>&1; }
+has 'menuconfig makes the fleet when it is not there' "$(answers "$menu" q)" 'a fleet at'
+# The fleet's remote is one made here: no test asks the network for anything.
+mkdir -p "$root/upstream/http" && printf '// @description Resets crawlers.\n// @knob port The port to guard.\n' >"$root/upstream/http/crawlers.pfc"
+(cd "$root/upstream" && git init --quiet && git add -A && git -c user.name=t -c user.email=t@example.invalid commit --quiet -m rules)
+sed -e "s|^\(    url: \).*|\1$root/upstream|" -e '/^    ref: /d' "$menu/inventory/group_vars/all.yml" >"$menu/all.next" && mv "$menu/all.next" "$menu/inventory/group_vars/all.yml"
+said=$(answers 1 a web-1 deploy@10.0.0.1 edge prod b q)
+has 'the policies of a remote of the fleet are offered, fetched for it' "$(answers 2 1 4 b b b q)" 'rules:http/crawlers.pfc  Resets crawlers.'
+has 'self-hosted is a runner to choose' "$(answers 4 2 b b q)" 'self-hosted  a runner of yours'
+answers 4 2 s b q >/dev/null
+has 'and choosing it sets every workflow' "$(grep -h 'runs-on' "$menu"/.github/workflows/*.yml | sort -u | flat)" 'runs-on: self-hosted'
+answers 4 2 u b q >/dev/null
+has 'a machine is added from the menu' "$said" 'web-1 = deploy@10.0.0.1  in edge  #prod'
+answers 2 1 1 1 2 5m 3 'eth0 eth1' 4 1 6 a rules:http/crawlers.pfc udp/53 '' '' 6 a http/scrapers.pfc '' 10.1.2.3 eth1 7 1 port 443 7 2 port 8080 8 c 'pfw status' b b q >/dev/null
+edge=$(flat <"$menu/inventory/group_vars/edge.yml")
+has 'a group is set to enforce, with its trial and interfaces' "$edge" 'pfw_shadow: false pfw_trial: 5m pfw_interfaces: [eth0, eth1] pfw_default: http/scrapers.pfc'
+has 'routes are written with only the parts they name' "$edge" 'pfw_routes:   - policy: rules:http/crawlers.pfc     port: udp/53   - policy: http/scrapers.pfc     dst: 10.1.2.3     iface: eth1'
+has 'knobs are written by policy' "$edge" 'pfw_knobs:   http/scrapers.pfc:     port: 443   rules:http/crawlers.pfc:     port: 8080'
+has 'a health command is added' "$edge" 'pfw_health_commands:   - "pfw status"'
+has 'what the menu does not know is kept' "$(printf 'ansible_group_priority: 10\n' >>"$menu/inventory/group_vars/edge.yml" && answers 2 1 2 7m b b q >/dev/null && cat "$menu/inventory/group_vars/edge.yml")" 'ansible_group_priority: 10'
+answers 2 1 6 1 b b q >/dev/null
+edge=$(flat <"$menu/inventory/group_vars/edge.yml")
+lacks 'a route is removed by its number' "$edge" 'udp/53'
+lacks 'and the knobs of a policy that left go with it' "$edge" 'rules:http/crawlers.pfc'
+has 'the menu shows what a group runs' "$(answers 2 1 b b q)" '(http/scrapers.pfc) Default policy'
+has 'a flag reads as the kernel writes one' "$(answers 2 1 b b q)" '[ ] Rehearse only'
+rm -rf "$menu/policies/census"
+said=$(answers 2 1 9 b b q)
+edge=$(flat <"$menu/inventory/group_vars/edge.yml")
+has 'a group is given a census' "$edge" 'pfw_census: true'
+has 'and the tap the census copies packets with is put in the fleet' "$(cat "$menu/policies/census/tap.pfc")" 'sample(1514, "census")'
+has 'which the menu says' "$said" 'policies/census/tap.pfc is new in this fleet'
+has 'the menu shows that a group counts' "$(answers 2 1 b b q)" '[*] Census'
+printf 'pfw_agent_every: 15\npfw_alert_channel: "#alerts"\npfw_alert_rate: 20\n' >>"$menu/inventory/group_vars/edge.yml"
+answers 2 1 9 b b q >/dev/null
+lacks 'and it is taken away, with the keys of the alarm and the agent there once were' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_alert\|pfw_census\|pfw_agent'
+answers 2 n stage b b q >/dev/null
+has 'a new group is made, rehearsing' "$(cat "$menu/inventory/group_vars/stage.yml")" 'pfw_shadow: true'
+answers 3 a mine https://example.invalid/x.git 12345678 b q >/dev/null
+has 'a remote is added, pinned, its commit in quotes' "$(flat <"$menu/inventory/group_vars/all.yml")" 'mine:     url: https://example.invalid/x.git     ref: "12345678"'
+has 'the remote that was there stays' "$(cat "$menu/inventory/group_vars/all.yml")" 'rules:'
+answers 3 r mine b q >/dev/null
+lacks 'a remote is removed' "$(cat "$menu/inventory/group_vars/all.yml")" 'example.invalid'
+answers 4 2 self-hosted b q >/dev/null
+has 'every workflow runs where the menu says' "$(grep -h 'runs-on' "$menu"/.github/workflows/*.yml | sort -u | flat)" 'runs-on: self-hosted'
+has 'the deploy key needs gh and a repository, and says how by hand' "$(answers 4 3 b q)" 'gh secret set PFW_DEPLOY_KEY'
+has 'tagging from the menu' "$(answers 1 t stage 'web-*' b q)" 'web-1 tagged stage'
+has 'an import from the menu is shown before it is made' "$(answers 1 i aws '' admin edge n b q)" 'would add api-1 = admin@198.51.100.7'
+lacks 'and is not made unless agreed to' "$(pfw -C "$menu" hosts ls)" 'api-1'
+has 'the commit is made from the menu' "$(cd "$menu" && git config user.name t && git config user.email t@example.invalid && answers 7 '' q)" 'committed'
+answers 8 web-9 q >/dev/null
+lacks 'the control page is not given to a machine the fleet does not have' "$(cat "$menu/inventory/group_vars/all.yml")" 'pfw_control_page'
+answers 8 web-1 q >/dev/null
+has 'the control page is given to a machine' "$(cat "$menu/inventory/group_vars/all.yml")" 'pfw_control_page: web-1'
+answers 8 - q >/dev/null
+lacks 'and taken away' "$(cat "$menu/inventory/group_vars/all.yml")" 'pfw_control_page'
+answers 9 q >/dev/null
+has 'the fleet is put in immutable mode' "$(cat "$menu/inventory/group_vars/all.yml")" 'pfw_control_immutable: true'
+has 'and the menu says so' "$(answers q)" '[*] Immutable mode'
+answers 9 q >/dev/null
+lacks 'and to change things again' "$(cat "$menu/inventory/group_vars/all.yml")" 'pfw_control_immutable'
+has 'menuconfig -T is the menus as lines of text' "$(printf 'q\n' | pfw menuconfig -T "$menu" 2>&1)" 'Machines (1)  --->'
+refuses 'menuconfig refuses an option it does not know' 'pfw menuconfig takes -T' pfw menuconfig --nope
+refuses 'menuconfig has no --json' 'no --json' pfw --json menuconfig "$menu"
 
 # The shells' own halves. bash is driven as it drives a completion: the line
 # and the cursor in, COMPREPLY out.
