@@ -1,0 +1,52 @@
+name: deploy
+
+# A merge to the default branch is deployed: the canaries first, then every other machine.
+on:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+# One deploy at a time, and none is cut short half way through the machines.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Give this environment required reviewers to put a person before a deploy.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A runner of your own may have no Ansible, no pip and no venv, and
+      # nothing here may use sudo: uv brings a Python of its own.
+      - uses: astral-sh/setup-uv@v7
+      - name: Ansible
+        run: |
+          # A runner of your own keeps its temp directory from one job to the next.
+          rm -rf "$RUNNER_TEMP/ansible"
+          uv venv --quiet --python 3.13 "$RUNNER_TEMP/ansible"
+          uv pip install --quiet --python "$RUNNER_TEMP/ansible/bin/python" ansible-core
+          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+      - name: The deploy key
+        env:
+          PFW_DEPLOY_KEY: ${{ secrets.PFW_DEPLOY_KEY }}
+        run: |
+          # Not in ~/.ssh: on a runner of your own that is somebody's key.
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$PFW_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          echo "ANSIBLE_PRIVATE_KEY_FILE=$RUNNER_TEMP/deploy_key" >> "$GITHUB_ENV"
+      - name: Deploy
+        env:
+          ANSIBLE_FORCE_COLOR: "0"
+        run: |
+          set -o pipefail
+          ansible-playbook playbooks/deploy.yml --diff | tee deploy.txt
+      - name: Say what happened
+        if: always()
+        run: |
+          { echo '```'; sed -n '/PLAY RECAP/,$p' deploy.txt 2>/dev/null || echo 'the deploy did not start'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

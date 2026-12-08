@@ -1,0 +1,18 @@
+# Every machine, unless its group or the host says otherwise.
+
+# A change that enforces is on trial this long. The deploy confirms it once
+# the host answers again and its health checks pass; otherwise the firewall
+# goes back by itself.
+pfw_trial: 10m
+
+# Rehearse only: verdicts are counted as "would block", nothing is blocked.
+pfw_shadow: true
+
+# Other repositories policies are taken from, as REMOTE:PATH in a group's
+# file. Pin each to a commit or a tag you have read: a branch moves, and
+# then two machines deployed a day apart run different rules. To take a
+# newer revision, change the ref in a pull request.
+pfw_remotes:
+  rules:
+    url: https://github.com/yeet-src/pfw-rules.git
+    ref: b298cad

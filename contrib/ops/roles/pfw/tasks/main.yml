@@ -1,0 +1,203 @@
+# What is deployed is the commit checked out where the deploy runs: it goes
+# to the host as a git bundle, so a host needs no access to GitHub.
+- name: Read the commit being deployed
+  ansible.builtin.command: git rev-parse HEAD
+  args:
+    chdir: "{{ pfw_ops_root }}"
+  delegate_to: localhost
+  run_once: true
+  check_mode: false
+  changed_when: false
+  register: pfw_commit
+
+- name: Find the policies inside the repository
+  ansible.builtin.command: git rev-parse --show-prefix
+  args:
+    chdir: "{{ pfw_ops_root }}/policies"
+  delegate_to: localhost
+  run_once: true
+  check_mode: false
+  changed_when: false
+  register: pfw_prefix
+
+- name: Refuse policies that are not committed
+  ansible.builtin.command: git status --porcelain -- policies
+  args:
+    chdir: "{{ pfw_ops_root }}"
+  delegate_to: localhost
+  run_once: true
+  check_mode: false
+  changed_when: false
+  register: pfw_dirty
+  failed_when: false
+
+- name: Stop when they are not
+  ansible.builtin.assert:
+    that: pfw_dirty.stdout | length == 0
+    fail_msg: "What is deployed is the commit, and policies/ has changes that are not in it: commit them first"
+    quiet: true
+  run_once: true
+
+- name: Bundle the commit
+  ansible.builtin.command: git bundle create {{ pfw_bundle }} HEAD
+  args:
+    chdir: "{{ pfw_ops_root }}"
+    creates: "{{ pfw_bundle }}"
+  delegate_to: localhost
+  run_once: true
+  check_mode: false
+  changed_when: false
+  vars:
+    pfw_bundle: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/pfw-ops-{{ pfw_commit.stdout }}.bundle"
+
+# The commit's objects reach the host in check mode too: the plan compares
+# against them. Nothing pfw reads moves until the branch does, below.
+- name: Make a place for the repository
+  ansible.builtin.file:
+    path: "{{ pfw_ops_dir }}"
+    state: directory
+    mode: "0755"
+  check_mode: false
+  changed_when: false
+  diff: false
+
+- name: Send the bundle
+  ansible.builtin.copy:
+    src: "{{ lookup('env', 'RUNNER_TEMP') | default('/tmp', true) }}/pfw-ops-{{ pfw_commit.stdout }}.bundle"
+    dest: "{{ pfw_ops_dir }}/deploy.bundle"
+    mode: "0644"
+  check_mode: false
+  changed_when: false
+
+- name: Create the repository
+  ansible.builtin.command: git init --quiet --bare --initial-branch=deploy {{ pfw_ops_dir }}/repo.git
+  args:
+    creates: "{{ pfw_ops_dir }}/repo.git/HEAD"
+  check_mode: false
+  changed_when: false
+
+- name: Fetch the commit into it
+  ansible.builtin.command: git --git-dir {{ pfw_ops_dir }}/repo.git fetch --quiet {{ pfw_ops_dir }}/deploy.bundle HEAD
+  check_mode: false
+  changed_when: false
+
+- name: Move the deployed branch to the commit
+  ansible.builtin.command: git --git-dir {{ pfw_ops_dir }}/repo.git update-ref refs/heads/deploy {{ pfw_commit.stdout }}
+  changed_when: false
+
+- name: List pfw's remotes
+  ansible.builtin.command: pfw --no-color remote ls
+  check_mode: false
+  changed_when: false
+  register: pfw_remote_list
+
+- name: Name the repository as a pfw remote
+  ansible.builtin.shell: pfw remote add {{ pfw_remote }} "$(cd {{ pfw_ops_dir }}/repo.git && pwd)" -r deploy
+  when: pfw_remote_list.stdout is not regex('(?m)^\s*' ~ pfw_remote ~ '\s')
+
+- name: Pull the commit
+  ansible.builtin.command: pfw --no-color pull {{ pfw_remote }}
+  changed_when: false
+
+# The other repositories policies come from, each at the commit this
+# repository says, so every machine runs the same revision of them. A host
+# fetches these itself, and so has to reach their URLs.
+- name: Pin and pull the other remotes
+  ansible.builtin.shell: |
+    set -eu
+    file="$(dirname "${PFW_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pfw/config}")/remotes"
+    want="$(printf '%s\t%s\t%s' {{ item.key | quote }} {{ item.value.url | quote }} {{ item.value.ref | default('') | quote }})"
+    if ! grep -qxF "$want" "$file" 2>/dev/null; then
+      pfw --no-color remote rm {{ item.key | quote }} >/dev/null 2>&1 || true
+      pfw --no-color remote add {{ item.key | quote }} {{ item.value.url | quote }}{% if item.value.ref | default('') %} -r {{ item.value.ref | quote }}{% endif %} >/dev/null
+      echo PFW_PINNED
+    fi
+    pfw --no-color pull {{ item.key | quote }}
+  loop: "{{ pfw_remotes | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: pfw_pinned
+  changed_when: "'PFW_PINNED' in pfw_pinned.stdout"
+
+- name: Make the firewall match
+  pfw_state: &pfw_wanted
+    interfaces: "{{ pfw_interfaces | default(omit) }}"
+    shadow: "{{ pfw_shadow }}"
+    default: "{{ pfw_default | default('', true) }}"
+    routes: "{{ pfw_routes }}"
+    # A census copies its packets with a tap, run before everything else.
+    first: "{{ ((pfw_census | bool) and 'census/tap.pfc' not in pfw_first) | ternary(['census/tap.pfc'], []) + pfw_first }}"
+    knobs: "{{ pfw_knobs }}"
+    trial: "{{ pfw_trial }}"
+    remote: "{{ pfw_remote }}"
+    repo: "{{ pfw_ops_dir }}/repo.git"
+    commit: "{{ pfw_commit.stdout }}"
+    prefix: "{{ pfw_prefix.stdout }}"
+    remotes: "{{ pfw_remotes }}"
+  register: pfw_result
+
+- name: Say what was done
+  ansible.builtin.debug:
+    msg: "{{ pfw_result.commands | default([]) or 'nothing to change' }}"
+
+# A connection opened before the change proves nothing about one opened after.
+- name: Drop the connection the change was made over
+  ansible.builtin.meta: reset_connection
+
+# A rule that cuts the deploy off from the host fails here, the change is
+# never confirmed, and the firewall undoes it when the trial runs out.
+- name: Check the host and keep the change
+  when: pfw_result is changed and not ansible_check_mode
+  block:
+    - name: Reach the host again
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Ask the health URLs
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        timeout: 10
+      delegate_to: localhost
+      loop: "{{ pfw_health_urls }}"
+      register: pfw_asked
+      until: pfw_asked is succeeded
+      retries: 3
+      delay: 2
+
+    - name: Run the health commands
+      ansible.builtin.command: "{{ item }}"
+      loop: "{{ pfw_health_commands }}"
+      changed_when: false
+
+    - name: Keep the change
+      ansible.builtin.command: pfw --no-color confirm
+      when: pfw_result.trial
+
+    # A trial that ran out while the host was checked was undone, not kept.
+    - name: See that the firewall is as deployed
+      pfw_state: *pfw_wanted
+      check_mode: true
+      register: pfw_after
+      failed_when: pfw_after is changed
+
+  rescue:
+    - name: Undo the change now
+      ansible.builtin.command: pfw --no-color rollback
+      when: pfw_result.trial
+      failed_when: false
+
+    - name: Stop the deploy
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }} did not pass its checks: the change was {{ 'rolled back' if pfw_result.trial else 'not on trial and is still in place' }}"
+
+# After the firewall, and whether or not it changed: who serves the control
+# page, and who it reaches. With no machine named, what an earlier deploy
+# set up for it is taken away.
+- name: Set the control page up
+  ansible.builtin.import_tasks: control.yml
+
+# Last, with the firewall as it is to stay: whether it counts what the
+# pulled policies would stop. A switch thrown on the control page that the group's file does not
+# also say is put back here.
+- name: Set the census up
+  ansible.builtin.import_tasks: watch.yml

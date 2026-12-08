@@ -1,0 +1,47 @@
+# The fleet's firewalls on a dashboard, for as long as this is up:
+#
+#   make mon          (docker compose -f mon/docker-compose.yml up --build)
+#
+# Grafana is then at http://127.0.0.1:3000 and Prometheus at
+# http://127.0.0.1:9090, on this machine only; MON_GRAFANA_PORT and
+# MON_PROMETHEUS_PORT move them. Nothing is kept: `down`
+# forgets every sample. README.md beside this says how it reaches a machine.
+name: pfw-mon
+
+services:
+  # Reads each firewall's metrics over SSH, as the machines in inventory/.
+  exporter:
+    build: ./exporter
+    environment:
+      MON_SSH_USER: ${MON_SSH_USER:-${USER:-root}}
+      PFW_PORT: ${PFW_PORT:-9477}
+    volumes:
+      - ../inventory:/fleet/inventory:ro
+      - ../known_hosts:/fleet/known_hosts:ro
+      # The key SSH logs in with, or an agent's socket in its place.
+      - ${MON_SSH_KEY:-~/.ssh/id_ed25519}:/ssh/key:ro
+      - ${MON_SSH_AUTH_SOCK:-/dev/null}:/ssh/agent.sock
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+    # Samples go to the container's own disk, and away with it.
+    tmpfs: ["/prometheus:uid=65534,gid=65534"]
+    ports: ["127.0.0.1:${MON_PROMETHEUS_PORT:-9090}:9090"]
+    depends_on: [exporter]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      # Nobody logs in: it is on this machine only, and holds nothing.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fleet.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:${MON_GRAFANA_PORT:-3000}:3000"]
+    depends_on: [prometheus]

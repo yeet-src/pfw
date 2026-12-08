@@ -1,0 +1,21 @@
+# What an edge machine runs. A policy is a path under policies/, or
+# REMOTE:PATH for one from another pfw remote, such as rules:baseline/pass.pfc.
+pfw_interfaces: [eth0]
+pfw_shadow: false
+
+pfw_default: http/scrapers.pfc
+
+# pfw_first:
+#   - net/blocklist.pfc
+
+# pfw_routes:
+#   - policy: rules:baseline/pass.pfc
+#     port: 8443            # or udp/53; also dst: 10.1.0.0/16, iface: eth1
+
+pfw_knobs:
+  http/scrapers.pfc:
+    port: 80
+
+# Asked from where the deploy runs, once the change is in place.
+pfw_health_urls:
+  - "http://{{ ansible_host }}/"
