@@ -141,11 +141,29 @@ the request. `pfw` gives the whole exchange 100. Nearly every command answers
 at once; `attach` and `detach` load the engine into the kernel again, which
 takes a few seconds on most machines and tens of seconds on some.
 
-## The other two routes
+## Immutable mode
+
+The keeper serves a second portal, `view`, beside `ctl`. A route to it is
+the firewall in immutable mode for whoever comes that way. It speaks the same
+protocol and answers only the commands that look: `status`, `metrics`,
+`interfaces`, `check`, `knobs`, `offenders` and `census`. Every
+other command is refused before anything past its header is read, and a
+`status` asked there carries `immutable: true`, which is how the control
+page knows to offer no change.
+
+No route of the service leads to it as shipped. A fleet's deploy mounts it
+in place of `ctl` on the routes the control page is given, when the fleet
+says `pfw_control_immutable: true`; by hand it is
+`yeet service mount pfw/UNIT -L /ctl -t keeper -p view`.
+
+## The other routes
 
 - **`/metrics`** is plain HTTP: a GET returns the Prometheus text exposition.
 - **`/ui`** is a terminal over a WebSocket, as `yeet dial` speaks it: the
   dashboard is a full-screen application, not a protocol to parse.
+- **`/`** is the control page: static files, and a client of `/ctl` like
+  any other. A browser's WebSocket sends the request as one message and
+  reads the reply until the service closes; `web/src/lib/ctl.ts` is all of it.
 
 ## Inside the service
 

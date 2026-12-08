@@ -9,9 +9,10 @@
  * "starting", and the open port and portal keep this isolate alive.
  */
 import { config } from "#/config.js";
-import { serveCtl } from "#/ctl/portal.js";
+import { serveCtl, serveView } from "#/ctl/portal.js";
 import { FirewallLink } from "#/worker/link.js";
 
 const firewall = await FirewallLink.open(config(yeet.args, import.meta.dirname));
 
 serveCtl(firewall);
+serveView(firewall);

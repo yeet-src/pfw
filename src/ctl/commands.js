@@ -147,7 +147,11 @@ function knobsOf(firewall, policies, notice) {
 }
 
 export const commands = {
-  status: (firewall) => statusOf(firewall),
+  // Asked on the immutable route, it says so: the control page then offers no change.
+  async status(firewall, request) {
+    const reply = await statusOf(firewall);
+    return request?.immutable ? { ...reply, data: { ...reply.data, immutable: true } } : reply;
+  },
 
   async metrics(firewall) {
     const attached = firewall.interfaces.length > 0;
