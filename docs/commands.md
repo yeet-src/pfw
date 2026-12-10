@@ -267,7 +267,8 @@ The keys are `url`, `service`, `source`, `cache` and `yeet`. See
 
 Many firewalls, kept in one git repository and deployed over SSH with
 Ansible. These commands write files in that repository and ask no firewall
-anything. Its own `README.md` covers the deploy and what GitHub needs.
+anything. [A fleet](fleet.md) walks through them; the repository's own
+`README.md` covers the deploy and what GitHub needs.
 
 ### `pfw new DIR`
 
