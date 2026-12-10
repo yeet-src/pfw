@@ -33,6 +33,9 @@ you what it let through and what it stopped.
   first.
 - **It tells you what it is doing**: a dashboard in your terminal, a page
   in your browser to watch and change it from, and metrics for Prometheus.
+- **Many machines are one repository.** `pfw new` makes a git repository
+  that says what a fleet of firewalls runs, `pfw menuconfig` sets it up
+  from menus, and a merge deploys it to every machine.
 
 ## Install
 
@@ -65,6 +68,24 @@ policy goes back to rehearsing.
 what you should see. For a machine with real traffic on it, follow
 [Deploying, step by step](docs/deploy.md). Or let a coding agent do it:
 [Setting up with an AI agent](docs/agents.md).
+
+## Many machines
+
+A fleet is a git repository that holds the machines, what each group of
+them runs, and the policies. A deploy makes every machine match it, over
+SSH with Ansible, canaries first and each change on trial.
+
+```sh
+pfw new fleet                # make the repository
+pfw menuconfig fleet         # machines, groups, policies, GitHub: from menus
+```
+
+`pfw menuconfig` reads as the kernel's `make menuconfig` does, and makes
+the repository itself when it is not there. Every answer is written to the
+repository's files, so `git diff` shows what the menus did. It can plan a
+deploy, deploy, and commit; `pfw hosts` does the machines from the command
+line instead. This part is a candidate: [A fleet](docs/fleet.md) says what
+has been tried.
 
 ## How it works
 
@@ -122,6 +143,7 @@ runs your policy in the kernel, on the interfaces you attached it to. More in
 | [Writing a policy](docs/writing-policies.md) | the language, by example |
 | [Existing rules](https://github.com/yeet-src/pfw-rules) | virtual patches ready to go (PHP2Shell, LiteLLM, Java4Shell, etc) |
 | [Metrics](docs/metrics.md) | the dashboard, and Prometheus |
+| [A fleet](docs/fleet.md) | many firewalls from one git repository: `pfw new`, `pfw menuconfig`, `pfw hosts` |
 | [Configuration](docs/configuration.md) | pfw's settings, the service file, what is remembered |
 | [Security](docs/security.md) | who can reach pfw, and what they can do |
 | [Troubleshooting](docs/troubleshooting.md) | `pfw doctor`, and the errors people meet |
