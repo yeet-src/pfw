@@ -1,4 +1,8 @@
 pfw_remote: ops
+
+# What installs pfw on a machine that has none: the deploy runs it there,
+# with the key in YEET_API_KEY where the deploy runs.
+pfw_installer: https://pfw.sh/install.sh
 pfw_trial: 10m
 pfw_shadow: true
 pfw_default: ""

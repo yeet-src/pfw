@@ -1,0 +1,109 @@
+# A machine with no pfw is given it, and one that is not logged in to yeet
+# is logged in, with the key in YEET_API_KEY where the deploy runs: the key
+# is in no file of this repository. With no key a machine that needs one
+# stops the deploy and says what it needs.
+#
+# The key goes to the machine on the standard input of the one command that
+# uses it, and that task is not logged. Given as a task's `environment` it
+# is on a command line, on this machine and on that one, for as long as the
+# task runs, where `ps` shows it to every user of either; and Ansible prints
+# it at -vvv. yeet itself takes it as `--key`, so it is on yeet's own command
+# line for the moment the login takes.
+- name: See whether the machine has pfw, logged in to yeet
+  ansible.builtin.shell: |
+    if ! command -v pfw >/dev/null 2>&1; then
+      echo none
+    elif ! yeet=$(pfw --no-color config | awk '$1 == "yeet" { print $2 }') || ! "$yeet" whoami --quiet >/dev/null 2>&1; then
+      echo logged-out
+    else
+      echo ready
+    fi
+  check_mode: false
+  changed_when: false
+  register: pfw_there
+
+- name: Say what a deploy would do for a machine that is not ready
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} {{ 'has no pfw: a deploy installs it' if pfw_there.stdout == 'none' else 'is not logged in to yeet: a deploy logs it in' }}, with the key in YEET_API_KEY. Nothing else is planned for it until then."
+  # A plan counts the machine as one a deploy changes.
+  changed_when: true
+  when: ansible_check_mode and pfw_there.stdout != 'ready'
+
+- name: Plan nothing more for it
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and pfw_there.stdout != 'ready'
+
+- name: Stop where pfw is to be set up and there is no key to do it with
+  ansible.builtin.fail:
+    msg: "{{ inventory_hostname }} {{ 'has no pfw' if pfw_there.stdout == 'none' else 'is not logged in to yeet' }}, and there is no key to set it up with: give the deploy YEET_API_KEY (the page asks for it under Commit and deploy), or run the installer on the machine: curl -fsSL {{ pfw_installer }} | sh"
+  when: pfw_there.stdout != 'ready' and (lookup('env', 'YEET_API_KEY') | length == 0)
+
+- name: Install pfw
+  ansible.builtin.shell: |
+    set -o pipefail
+    IFS= read -r YEET_API_KEY
+    export YEET_API_KEY
+    curl -fsSL {{ pfw_installer | quote }} | sh
+  args:
+    executable: /bin/bash
+    stdin: "{{ lookup('env', 'YEET_API_KEY') }}"
+  no_log: true
+  failed_when: false
+  # Changed only when the installer finished: a failed one changed nothing
+  # anyone should be told of.
+  changed_when: pfw_installed.rc == 0
+  register: pfw_installed
+  when: pfw_there.stdout == 'none'
+
+- name: Say why the install failed
+  ansible.builtin.fail:
+    msg: "{{ inventory_hostname }}: the installer failed: {{ ((pfw_installed.stdout_lines | default([])) + (pfw_installed.stderr_lines | default([])))[-6:] | join(' / ') }}"
+  when: pfw_there.stdout == 'none' and pfw_installed.rc != 0
+
+- name: Log the machine in to yeet
+  ansible.builtin.shell: |
+    IFS= read -r YEET_API_KEY
+    yeet=$(pfw --no-color config | awk '$1 == "yeet" { print $2 }')
+    "$yeet" login --key "$YEET_API_KEY" >/dev/null 2>&1 || { echo "yeet refused the key" >&2; exit 1; }
+    "$yeet" whoami --quiet >/dev/null
+    pfw up >/dev/null
+  args:
+    stdin: "{{ lookup('env', 'YEET_API_KEY') }}"
+  no_log: true
+  failed_when: false
+  changed_when: pfw_logged_in.rc == 0
+  register: pfw_logged_in
+  when: pfw_there.stdout == 'logged-out'
+
+- name: Say why the login failed
+  ansible.builtin.fail:
+    msg: "{{ inventory_hostname }}: {{ ((pfw_logged_in.stderr_lines | default([])) + (pfw_logged_in.stdout_lines | default([])))[-3:] | join(' / ') | default('yeet did not log the machine in', true) }}"
+  when: pfw_there.stdout == 'logged-out' and pfw_logged_in.rc != 0
+
+# A yeet before 0.26.0 will not add a listener to a service that is up, and
+# a fleet with a control page gives every machine one: the deploy would
+# change the firewall and then fail at the page. The installer leaves a yeet
+# that is there as it is, so a machine that still needs its listener is
+# stopped here, before anything changes, and told what to run. One that has
+# it already is deployed to as before.
+- name: Ask which yeet the machine has, and whether it has its listener
+  ansible.builtin.shell: |
+    settings=$(pfw --no-color config)
+    yeet=$(printf '%s\n' "$settings" | awk '$1 == "yeet" { print $2 }')
+    service=$(printf '%s\n' "$settings" | awk '$1 == "service" { print $2 }')
+    "$yeet" --version | awk '{ print $NF }'
+    if "$yeet" service tree "$service" | grep -q "─{{ (pfw_control_page == inventory_hostname) | ternary('page', 'control') }} web-server "; then echo listening; else echo none; fi
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: pfw_yeet_has
+  when: pfw_control_page | length > 0
+
+- name: Stop at a yeet too old to add the listener
+  ansible.builtin.fail:
+    msg: "{{ inventory_hostname }} has yeet {{ pfw_yeet_has.stdout_lines[0] }}, which cannot give it the listener a control page needs: 0.26.0 or later can. Upgrade it on the machine (sudo apt-get update && sudo apt-get install yeet, or curl -fsSL https://yeet.cx | sh), then deploy again."
+  when: >-
+    pfw_yeet_has is not skipped and pfw_yeet_has.rc == 0
+    and pfw_yeet_has.stdout_lines | length == 2
+    and pfw_yeet_has.stdout_lines[1] == 'none'
+    and pfw_yeet_has.stdout_lines[0] is version('0.26.0', '<')

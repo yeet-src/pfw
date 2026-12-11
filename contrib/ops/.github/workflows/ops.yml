@@ -53,6 +53,7 @@ jobs:
           ACTION: ${{ inputs.action }}
           LIMIT: ${{ inputs.limit }}
           ANSIBLE_FORCE_COLOR: "0"
+          YEET_API_KEY: ${{ secrets.YEET_API_KEY }}
         run: |
           set -o pipefail
           case $ACTION in
