@@ -237,6 +237,12 @@ Not tried:
 
 ## Limits
 
+- **A machine belongs to one fleet.** A deploy marks each machine with
+  this repository's `pfw_fleet_id` (`pfw owner`, on the machine), and stops
+  at one marked with another's. To take such a machine over, deploy with
+  `-e pfw_adopt=true`. A machine whose pfw is older than this is deployed
+  to unmarked, and a repository with no `pfw_fleet_id` marks none:
+  `pfw fleet id` gives it one.
 - **An install needs a key, and sudo.** A machine with no pfw gets the
   installer run on it, and one not logged in to yeet is logged in, with
   the key in `YEET_API_KEY` where the deploy runs (a secret of the

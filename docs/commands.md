@@ -214,6 +214,28 @@ what was running before, until it is confirmed.
 
 Keeps what is on trial. Fails when nothing is.
 
+### `pfw owner`, `pfw owner claim ID [--name NAME] [--origin URL] [--commit COMMIT] [--by WHO] [--take] [--dry-run]`, `pfw owner release`
+
+The fleet this machine belongs to. A deploy marks a machine with its
+fleet's ID, in a file beside the saved state (`/var/lib/pfw/fleet`), and a
+deploy from another fleet stops at it: two fleets on one machine undo each
+other, and neither says so.
+
+`pfw owner` says whose the machine is. `pfw status` has it as a line, and
+`pfw --json status` as `"fleet"`, so whatever asks a machine for its status
+is told. After a change made by hand, `pfw` says the next deploy puts it
+back.
+
+`claim` is what a deploy runs. It writes the file for the same fleet or
+for a machine no fleet has, and fails for another's unless `--take` is
+given; `--dry-run` says which it would be and writes nothing. `release`
+removes the file. A fleet's ID is `pfw_fleet_id` in its
+`inventory/group_vars/all.yml`, which `pfw new` writes and `pfw fleet id`
+prints, making one where there is none.
+
+The file is a note between deploys and not a lock: whoever has `sudo` on
+the machine can remove it, and `pfw apply` there still works.
+
 ### `pfw rollback` — saved
 
 With a trial pending, undoes it now. Otherwise puts back the policies as
