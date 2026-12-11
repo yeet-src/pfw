@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  # For a job to say to Tailscale which repository it is, and join with no secret.
+  id-token: write
 
 # One deploy at a time, and none is cut short half way through the machines.
 concurrency:
@@ -18,6 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     # Give this environment required reviewers to put a person before a deploy.
     environment: production
+    env:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+      # A runner that has just joined the tailnet is new to every machine,
+      # and a machine can refuse the first connection from a device it
+      # learned of a moment before. Ansible tries again rather than giving
+      # the machine up.
+      ANSIBLE_SSH_RETRIES: "3"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +68,21 @@ jobs:
           uv venv --quiet --python 3.13 "$RUNNER_TEMP/ansible"
           uv pip install --quiet --python "$RUNNER_TEMP/ansible/bin/python" ansible-core
           echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
+      # A runner of GitHub's reaches machines on a tailnet by joining it for the
+      # job, as a tagged device that is gone when the job ends. It does when the
+      # repository has the variables TS_CLIENT_ID and TS_AUDIENCE: a federated
+      # identity, by which Tailscale trusts this repository's own jobs, and
+      # there is no secret to keep. An OAuth client does as well, as the
+      # secrets TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET. With neither the step
+      # is skipped. The tag is tag:ci, or the variable TS_TAGS.
+      - name: Join the tailnet
+        if: vars.TS_CLIENT_ID != '' || env.TS_OAUTH_CLIENT_ID != ''
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ vars.TS_CLIENT_ID || secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: ${{ vars.TS_TAGS || 'tag:ci' }}
       - name: The deploy key
         env:
           PFW_DEPLOY_KEY: ${{ secrets.PFW_DEPLOY_KEY }}

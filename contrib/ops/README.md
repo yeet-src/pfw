@@ -196,9 +196,24 @@ and nothing is kept when it stops: [`mon/README.md`](mon/README.md).
    SSH host key in `known_hosts`. Check each key is the one you expect.
 3. **An SSH key** the machines accept goes in the repository's secrets as
    `PFW_DEPLOY_KEY`.
-4. **The runner has to reach the machines' SSH port.** For machines that
-   are not on the internet that means a bastion, a VPN step in the
-   workflows, or a runner of your own inside the network.
+4. **The runner has to reach the machines' SSH port.** A runner of
+   GitHub's is on the internet, and most machines do not take SSH from
+   there. Three ways:
+   - **It joins your tailnet for the job.** In Tailscale's console, under
+     Trust credentials, make an OpenID Connect credential whose issuer is
+     GitHub and whose subject is this repository (`repo:OWNER/REPO:*`), with
+     the scope to write auth keys and a tag. An organization can have GitHub
+     put IDs in that name (`repo:OWNER@ID/REPO@ID:*`):
+     `gh api repos/OWNER/REPO/actions/oidc/customization/sub` gives the
+     repository's as `sub_claim_prefix`, and `pfw webconfig` asks it.
+     Give the repository what it shows, as the variables `TS_CLIENT_ID` and
+     `TS_AUDIENCE`: neither is a secret. The workflows then join as a
+     tagged device (`tag:ci`, or the variable `TS_TAGS`) that is gone when
+     the job ends. Let that tag reach the machines' SSH port in the
+     tailnet's access rules, and nothing else. With no such variables the
+     step is skipped.
+   - **A runner of your own**, inside the network: `runs-on: self-hosted`.
+   - **The machines take SSH from the internet.**
 
 From a checkout, with `ansible-core` installed:
 

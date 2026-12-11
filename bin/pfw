@@ -3413,6 +3413,7 @@ menuconfig() {
 #   immutable  true|false
 #   origin     URL                the repository on GitHub, or nothing
 #   runner     LABEL              what the workflows run on
+#   tailnet-step yes|no           whether the workflows can join a tailnet
 #   machine    NAME WHERE GROUP TAGS    TAGS with commas between, or -
 #   remote     NAME URL REF             REF is - when it is not pinned
 #   group      NAME KIND FILE           KIND is all, group or tag; FILE is yes or no
@@ -3434,6 +3435,9 @@ fleet_show() {
 	printf 'immutable\t%s\n' "$([ "$(fleet_immutable)" = true ] && printf true || printf false)"
 	printf 'origin\t%s\n' "$(git -C "$fleet" remote get-url origin 2>/dev/null || true)"
 	printf 'runner\t%s\n' "$(fleet_runner)"
+	# Whether the workflows have the step that joins a tailnet: a fleet made
+	# before there was one has not.
+	printf 'tailnet-step\t%s\n' "$(grep -qs 'tailscale/github-action' "$fleet"/.github/workflows/deploy.yml && printf yes || printf no)"
 	for machine in $(host_names); do
 		tags=$(host_tags "$machine" | paste -sd ',' -)
 		printf 'machine\t%s\t%s\t%s\t%s\n' "$machine" "$(host_where "$machine")" "$(host_group "$machine")" "${tags:--}"

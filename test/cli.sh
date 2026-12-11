@@ -368,6 +368,7 @@ has 'and leaves the file as it was' "$(cat "$menu/inventory/group_vars/edge.yml"
 refuses 'fleet found lists a tailnet or AWS, and nothing else' 'takes tailscale or aws' pfw -C "$menu" fleet found gcp
 refuses 'fleet found aws refuses an option it does not know' 'takes --region' pfw -C "$menu" fleet found aws --nope
 pfw -C "$menu" fleet runner self-hosted
+has 'fleet show says the workflows can join a tailnet' "$(pfw -C "$menu" fleet show)" 'tailnet-step	yes'
 has 'fleet runner says what the workflows run on' "$(pfw -C "$menu" fleet show)" 'runner	self-hosted'
 pfw -C "$menu" fleet origin https://github.com/acme/fleet.git
 has 'fleet origin names the repository' "$(pfw -C "$menu" fleet show)" 'origin	https://github.com/acme/fleet.git'
