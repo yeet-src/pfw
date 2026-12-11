@@ -335,10 +335,12 @@ and the two cannot be told apart, so all of it goes: `--keep roles` leaves
 a part, which is then used before pfw's. It commits nothing, and git has
 what went.
 
-### `pfw fleet show`, `pfw fleet found tailscale|aws`, `pfw fleet origin URL|-`, `pfw fleet runner LABEL`, `pfw fleet group GROUP`, `pfw fleet control NAME|-`, `pfw fleet immutable true|false`, `pfw fleet remotes`, `pfw fleet policy POLICY`
+### `pfw fleet show`, `pfw fleet tools`, `pfw fleet found tailscale|aws`, `pfw fleet origin URL|-`, `pfw fleet runner LABEL`, `pfw fleet group GROUP`, `pfw fleet control NAME|-`, `pfw fleet immutable true|false`, `pfw fleet remotes`, `pfw fleet policy POLICY`
 
 What `pfw webconfig` reads and writes the fleet's files with, for any
-other front end to use. `show` prints what the files hold as lines of
+other front end to use. `tools` says of Node, Ansible, Tailscale, AWS and
+`gh` whether each is on this machine with the access it needs; `pfw doctor`
+prints the same in a fleet's directory, and the page shows it at its top. `show` prints what the files hold as lines of
 fields with tabs between; `group` and `remotes` take theirs on stdin in the
 same lines; the head of that part of `bin/pfw` lists them. A group is
 written whole: what stdin does not say of it is left out of its file.
