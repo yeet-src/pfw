@@ -47,6 +47,9 @@
   args:
     executable: /bin/bash
     stdin: "{{ lookup('env', 'YEET_API_KEY') }}"
+  environment:
+    # The pfw the fleet is kept with, and not whichever is latest that day.
+    PFW_PACKAGE: "{{ pfw_package }}"
   no_log: true
   failed_when: false
   # Changed only when the installer finished: a failed one changed nothing
@@ -107,3 +110,28 @@
     and pfw_yeet_has.stdout_lines | length == 2
     and pfw_yeet_has.stdout_lines[1] == 'none'
     and pfw_yeet_has.stdout_lines[0] is version('0.26.0', '<')
+
+# A machine that has a pfw other than the one the fleet is kept with is
+# moved to it: the installer again, with that package, which restarts the
+# firewall onto it. One built from source is left as it is.
+- name: Ask which pfw the machine has
+  ansible.builtin.command: pfw --version
+  check_mode: false
+  changed_when: false
+  register: pfw_has
+  when: pfw_package | length > 0
+
+- name: Say that a deploy would move the machine to the fleet's pfw
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} has pfw {{ pfw_has.stdout.split() | last }} and the fleet is kept with {{ pfw_version }}: a deploy moves it, and its firewall restarts, unfiltered for some seconds."
+  changed_when: true
+  when: ansible_check_mode and pfw_package | length > 0 and (pfw_has.stdout.split() | last) not in [pfw_version, 'dev']
+
+- name: Move the machine to the fleet's pfw
+  ansible.builtin.shell: "set -o pipefail; curl -fsSL {{ pfw_installer | quote }} | sh"
+  args:
+    executable: /bin/bash
+  environment:
+    PFW_PACKAGE: "{{ pfw_package }}"
+  when: pfw_package | length > 0 and (pfw_has.stdout.split() | last) not in [pfw_version, 'dev']
+

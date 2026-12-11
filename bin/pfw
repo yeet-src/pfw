@@ -740,6 +740,162 @@ knob() {
 }
 
 # ---- saving -----------------------------------------------------------------
+# ---- the fleet's tooling: pfw's, at the fleet's version -----------------------
+
+# A fleet's repository holds what is its own: the machines, what each group
+# runs, and its policies. The playbooks, the role and the module a deploy
+# runs are pfw's, beside this script, and are not copied into a fleet: a
+# copy is as old as the day it was made, and nothing says so.
+#
+# So a fleet says which pfw it is kept with, `pfw_version` in its all.yml,
+# and that one word is the role a deploy runs, the pfw that runs it, and the
+# pfw a deploy installs on a machine. Moving a fleet to a new pfw is a
+# commit that changes it.
+VERSION_SAID='# The pfw this fleet is kept with: the one that deploys it, and the one a
+# deploy installs on a machine. Moving to another is a commit that changes it.'
+fleet_version() { yaml_scalar "$(group_file all)" pfw_version; }
+fleet_version_save() {
+	case $1 in v[0-9]*.[0-9]*.[0-9]* | dev) ;; *) die "a version is as a release is tagged, v0.8.1: $1 is not one" ;; esac
+	af=$(group_file all)
+	kept=$(mktemp)
+	yaml_without "$af" pfw_version | grep -vxF "$VERSION_SAID" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$kept"
+	printf '\n%s\npfw_version: %s\n' "$VERSION_SAID" "$1" >>"$kept"
+	mv "$kept" "$af"
+}
+# What of pfw's tooling a fleet holds a copy of: one made by an older pfw
+# has all of it, and a copy of the role or the module is used before pfw's.
+TOOLING='playbooks roles library module_utils tests mon Makefile ansible.cfg'
+fleet_copies() { for each in $TOOLING; do [ ! -e "$fleet/$each" ] || printf '%s\n' "$each"; done; }
+
+# The fleet's version against this pfw's. A pfw run from its source tree has
+# no version to hold a fleet to.
+fleet_version_check() {
+	wanted=$(fleet_version)
+	mine=$(version)
+	[ -n "$wanted" ] || die "this fleet does not say which pfw it is kept with: pfw fleet version ${mine} says this one, and pfw fleet migrate moves an older fleet over"
+	[ "$mine" != dev ] || return 0
+	[ "$wanted" = "$mine" ] || die "this fleet is kept with pfw $wanted, and this is pfw $mine: deploy with that one, or move the fleet with pfw fleet version $mine and commit it"
+}
+
+# A playbook of pfw's, run on the fleet's inventory from the fleet's
+# directory, where its known_hosts is. A role or a module the fleet holds a
+# copy of is found first, which is how a fleet changes one.
+fleet_ansible() {
+	playbook=$1
+	shift
+	command -v ansible-playbook >/dev/null 2>&1 || die "Ansible is not installed here: pip install ansible-core"
+	template=$(fleet_template) || die "pfw's playbooks are not beside it: run the installer again"
+	fleet_version_check
+	(
+		cd "$fleet" || exit 1
+		ANSIBLE_NOCOWS=1 \
+			ANSIBLE_CONFIG=$template/ansible.cfg \
+			ANSIBLE_ROLES_PATH="$fleet/roles:$template/roles" \
+			ANSIBLE_LIBRARY="$fleet/library:$template/library" \
+			ANSIBLE_MODULE_UTILS="$fleet/module_utils:$template/module_utils" \
+			ansible-playbook -i "$fleet/inventory" "$template/playbooks/$playbook.yml" -e "pfw_ops_root=$fleet" "$@"
+	)
+}
+
+# plan, deploy, status, rollback and check: what a workflow, the menus and
+# the page all run.
+fleet_run() {
+	kind=$1
+	shift
+	limit='' adopt=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-l | --limit)
+			[ $# -ge 2 ] || usage
+			limit=$2
+			shift
+			;;
+		--adopt) adopt=1 ;;
+		*) die "pfw fleet $kind takes --limit HOSTS and --adopt" ;;
+		esac
+		shift
+	done
+	case $kind in
+	plan) fleet_ansible deploy --check --diff ${limit:+--limit "$limit"} ${adopt:+-e pfw_adopt=true} ;;
+	deploy) fleet_ansible deploy --diff ${limit:+--limit "$limit"} ${adopt:+-e pfw_adopt=true} ;;
+	status) fleet_ansible status ${limit:+--limit "$limit"} ;;
+	rollback)
+		[ -n "$limit" ] || die "pfw fleet rollback takes --limit: a host or a group"
+		fleet_ansible rollback --limit "$limit"
+		;;
+	check) fleet_ansible deploy --syntax-check ;;
+	esac
+}
+
+# Prometheus and Grafana for the fleet, from pfw's own files.
+fleet_mon() {
+	template=$(fleet_template) || die "pfw's files are not beside it: run the installer again"
+	command -v docker >/dev/null 2>&1 || die "this runs Prometheus and Grafana with Docker, which is not installed here"
+	compose() { PFW_FLEET=$fleet docker compose -f "$template/mon/docker-compose.yml" "$@"; }
+	case ${1:-up} in
+	up) compose up --build --detach --wait && say "$(ok '✔') $(label 'Grafana') $(value "http://127.0.0.1:${MON_GRAFANA_PORT:-3000}")  $(label 'Prometheus') $(value "http://127.0.0.1:${MON_PROMETHEUS_PORT:-9090}/targets")" ;;
+	logs) compose logs --follow --tail 50 ;;
+	down) compose down ;;
+	*) die "pfw fleet mon takes up, logs or down" ;;
+	esac
+}
+
+# A fleet made by an older pfw holds a copy of the tooling. This takes the
+# copy out and says which pfw the fleet is kept with. A copy that differs
+# from pfw's is older, far more often than it is changed on purpose, and the
+# two cannot be told apart: so all of it goes, and --keep NAME leaves one
+# part, which is then used before pfw's. Nothing is committed: git shows
+# what went, and has it still.
+fleet_migrate() {
+	to='' keep=''
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--keep)
+			[ $# -ge 2 ] || usage
+			keep="$keep $2"
+			shift
+			;;
+		-*) die "pfw fleet migrate takes a version, and --keep NAME for a part of the copy to leave" ;;
+		*)
+			[ -z "$to" ] || usage
+			to=$1
+			;;
+		esac
+		shift
+	done
+	[ -n "$to" ] || to=$(version)
+	[ "$to" != dev ] || die "this pfw runs from its source tree and has no version: say which the fleet is kept with, as pfw fleet migrate v0.8.1"
+	template=$(fleet_template) || die "pfw's playbooks are not beside it: run the installer again"
+	gone='' left=''
+	for each in $(fleet_copies); do
+		case " $keep " in
+		*" $each "*) left="$left $each" ;;
+		*)
+			rm -rf "${fleet:?}/$each"
+			gone="$gone $each"
+			;;
+		esac
+	done
+	fleet_workflows "$template"
+	fleet_version_save "$to"
+	fleet_id_ensure >/dev/null
+	say "$(ok '✔') $(label 'this fleet is kept with pfw') $(strong "$to")"
+	[ -z "$gone" ] || say "  $(note "taken out, for pfw's own:$gone")"
+	[ -z "$left" ] || say "$(warn '▲') $(label 'left, as asked:')$(value "$left")  $(note 'a role or a module the fleet holds is used before pfw'"'"'s')"
+	say "  $(note 'git status shows what changed: commit it')"
+}
+
+# The workflows are the fleet's, since GitHub reads them there, and they are
+# pfw's: made again from this pfw's whenever the fleet is moved to a version,
+# on the runner the fleet had, or they are as old as the day they were copied.
+fleet_workflows() {
+	runner=$(fleet_runner)
+	[ -d "$fleet/.github/workflows" ] || return 0
+	rm -rf "$fleet/.github/workflows"
+	mkdir -p "$fleet/.github"
+	cp -R "$1/.github/workflows" "$fleet/.github/workflows"
+	[ -z "$runner" ] || fleet_runner_save "$runner"
+}
 
 # ---- owner -------------------------------------------------------------------
 
@@ -1828,26 +1984,54 @@ new_fleet() {
 	template=$(fleet_template) || die "the fleet template is not beside pfw: run the installer again"
 	[ ! -e "$1" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ] || die "$1 is there already, and not empty"
 
+	# What is the fleet's own: its machines, its policies, the workflows
+	# GitHub reads there, and what a person reads first. The playbooks and
+	# the role stay pfw's.
 	mkdir -p "$1"
-	cp -R "$template/." "$1/"
+	for each in inventory policies known_hosts .github .gitignore AGENTS.md; do
+		[ ! -e "$template/$each" ] || cp -R "$template/$each" "$1/$each"
+	done
+	cat >"$1/README.md" <<-'README'
+		# A fleet of pfw firewalls
+
+		This repository says what a fleet of firewalls runs.
+
+		- `inventory/` holds the machines, a file each, and `inventory/group_vars/`
+		  what each group of them runs.
+		- `policies/` holds the fleet's own policies.
+		- `.github/workflows/` plans a deploy on a pull request and deploys on a merge.
+
+		The playbooks a deploy runs are pfw's own, at the version
+		`inventory/group_vars/all.yml` names as `pfw_version`.
+
+		    pfw fleet plan       what a deploy would change
+		    pfw fleet deploy     make every machine match
+		    pfw menuconfig       the same, and the rest, from menus
+		    pfw webconfig        and as a page in a browser
+
+		https://pfw.sh/docs/fleet/create/
+	README
 	git -C "$1" init --quiet
 	# The branch your git starts a repository on; the deploy workflow takes main or master.
 	git -C "$1" symbolic-ref HEAD "refs/heads/$(git config --get init.defaultBranch || printf main)"
 	# Its own ID, which the machines it deploys to are marked with.
 	fleet=$(cd "$1" && pwd)
 	fleet_id_ensure >/dev/null
+	fleet_version_save "$(version)"
 
 	say "$(ok '✔') $(label 'a fleet at') $(value "$1")"
 	say "  $(note "pfw -C $1 hosts add NAME [USER@]ADDRESS --group edge")  add a machine"
 	say "  $(note 'inventory/group_vars/edge.yml')  what the edge group runs"
-	say "  $(note 'README.md')  the deploy, and what GitHub needs"
+	say "  $(note 'pfw fleet plan')  what a deploy would change"
 }
 
 # The fleet `hosts` works in: -C's, else the one this directory is in.
 fleet_dir() {
 	dir=${FLEET:-$PWD}
 	while :; do
-		if [ -f "$dir/playbooks/deploy.yml" ] && [ -d "$dir/inventory" ]; then
+		# Its inventory and the settings of every machine. One made before
+		# pfw kept the playbooks has them beside it, and is a fleet too.
+		if [ -f "$dir/inventory/group_vars/all.yml" ] && { [ -f "$dir/playbooks/deploy.yml" ] || grep -qs '^pfw_' "$dir/inventory/group_vars/all.yml"; }; then
 			(cd "$dir" && pwd)
 			return
 		fi
@@ -3097,12 +3281,11 @@ menu_deploy() {
 	limit=$answer
 	if [ "$1" = deploy ]; then
 		agreed "Deploy to ${limit:-every machine}?" || return 0
-		in_terminal ansible_here playbooks/deploy.yml --diff ${limit:+--limit "$limit"}
+		in_terminal fleet_run deploy ${limit:+--limit "$limit"}
 	else
-		in_terminal ansible_here playbooks/deploy.yml --check --diff ${limit:+--limit "$limit"}
+		in_terminal fleet_run plan ${limit:+--limit "$limit"}
 	fi
 }
-ansible_here() { cd "$fleet" && ansible-playbook "$@"; }
 
 menu_commit() {
 	m_title=commit
@@ -3223,6 +3406,9 @@ menuconfig() {
 #
 #   fleet      DIR
 #   id         ID                 the fleet's own, which its machines are marked with
+#   version    VERSION            the pfw the fleet is kept with, or nothing
+#   pfw        VERSION            this pfw
+#   copies     NAMES              the tooling of pfw's the fleet holds a copy of
 #   control    MACHINE            the machine that serves the control page
 #   immutable  true|false
 #   origin     URL                the repository on GitHub, or nothing
@@ -3241,6 +3427,9 @@ menuconfig() {
 fleet_show() {
 	printf 'fleet\t%s\n' "$fleet"
 	printf 'id\t%s\n' "$(fleet_id)"
+	printf 'version\t%s\n' "$(fleet_version)"
+	printf 'pfw\t%s\n' "$(version)"
+	printf 'copies\t%s\n' "$(fleet_copies | tr '\n' ' ' | sed 's/ $//')"
 	printf 'control\t%s\n' "$(fleet_control)"
 	printf 'immutable\t%s\n' "$([ "$(fleet_immutable)" = true ] && printf true || printf false)"
 	printf 'origin\t%s\n' "$(git -C "$fleet" remote get-url origin 2>/dev/null || true)"
@@ -3403,6 +3592,18 @@ fleet_command() {
 			[ -z "$named" ] || printf 'found\t%s\t%s\t%s\n' "$(host_name_of "$named")" "$at" "${about:--}"
 		done
 		;;
+	plan | deploy | status | rollback | check) fleet_run "$action" "$@" ;;
+	mon) fleet_mon "$@" ;;
+	migrate) fleet_migrate "$@" ;;
+	version)
+		[ $# -le 1 ] || usage
+		if [ $# -eq 1 ]; then
+			template=$(fleet_template) || die "pfw's playbooks are not beside it: run the installer again"
+			fleet_workflows "$template"
+			fleet_version_save "$1"
+		fi
+		fleet_version
+		;;
 	id)
 		# The fleet's ID, made now when it has none: all.yml is then changed.
 		[ $# -eq 0 ] || usage
@@ -3422,7 +3623,7 @@ fleet_command() {
 		source=$(policy_source "$1") || die "no such policy in this fleet: $1"
 		cat "$source"
 		;;
-	*) die "no such fleet command: $action (show, id, group, control, immutable, remotes, origin, runner, found, policy)" ;;
+	*) die "no such fleet command: $action (show, plan, deploy, status, rollback, check, mon, migrate, version, id, group, control, immutable, remotes, origin, runner, found, policy)" ;;
 	esac
 }
 

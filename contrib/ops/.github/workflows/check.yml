@@ -1,7 +1,11 @@
 name: check
 
-# On a pull request: the planner's tests, the playbooks' syntax, and, for a
-# branch of this repository, the plan against every machine.
+# On a pull request: that the fleet's files are ones a deploy can read, and,
+# for a branch of this repository, the plan against every machine.
+#
+# These workflows are the one part of pfw's tooling a fleet holds a copy of,
+# since GitHub reads them here. They do little: fetch the pfw the fleet is
+# kept with, and have it do the work.
 on:
   pull_request:
 
@@ -9,12 +13,39 @@ permissions:
   contents: read
 
 jobs:
-  tests:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # A runner of your own may have no Ansible, no pip and no venv, and
-      # nothing here may use sudo: uv brings a Python of its own.
+      # The playbooks a deploy runs are pfw's own, at the version this fleet is
+      # kept with: fetched here, so the runner needs nothing of pfw beforehand.
+      # The variable PFW_PACKAGE names a build of pfw to run in its place, as
+      # the URL of its pfw.tar.gz: one not released yet. A release asset of this
+      # repository is fetched with the job's token, at its API URL
+      # (https://api.github.com/repos/OWNER/REPO/releases/assets/ID).
+      - name: pfw, at the fleet's version
+        env:
+          PFW_PACKAGE: ${{ vars.PFW_PACKAGE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^pfw_version: *//p' inventory/group_vars/all.yml)
+          rm -rf "$RUNNER_TEMP/pfw" && mkdir -p "$RUNNER_TEMP/pfw"
+          if [ -n "$PFW_PACKAGE" ]; then
+            # The token goes only to this repository's own assets.
+            case $PFW_PACKAGE in
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/"*) set -- -H "Authorization: Bearer $GH_TOKEN" ;;
+            *) set -- ;;
+            esac
+            curl -fsSL "$@" -H 'Accept: application/octet-stream' "$PFW_PACKAGE" | tar -xz -C "$RUNNER_TEMP/pfw"
+            echo "::notice::pfw from the variable PFW_PACKAGE, in place of the release $version"
+          else
+            case $version in
+            v[0-9]*) ;;
+            *) echo "::error::inventory/group_vars/all.yml names no released pfw_version"; exit 1 ;;
+            esac
+            curl -fsSL "https://github.com/yeet-src/pfw/releases/download/$version/pfw.tar.gz" | tar -xz -C "$RUNNER_TEMP/pfw"
+          fi
+          echo "$RUNNER_TEMP/pfw/bin" >> "$GITHUB_PATH"
       - uses: astral-sh/setup-uv@v7
       - name: Ansible
         run: |
@@ -23,21 +54,46 @@ jobs:
           uv venv --quiet --python 3.13 "$RUNNER_TEMP/ansible"
           uv pip install --quiet --python "$RUNNER_TEMP/ansible/bin/python" ansible-core
           echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
-      - run: python3 -m unittest discover -s tests
-      - run: ansible-playbook playbooks/deploy.yml --syntax-check
+      - run: pfw fleet check
 
-  # The secrets are not given to a pull request from a fork, so it has no plan.
+  # Only for a branch of this repository: a fork's pull request gets no secrets.
   plan:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    needs: tests
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          # The commit travels to a host as a bundle, which needs its history.
           fetch-depth: 0
-      # A runner of your own may have no Ansible, no pip and no venv, and
-      # nothing here may use sudo: uv brings a Python of its own.
+      # The playbooks a deploy runs are pfw's own, at the version this fleet is
+      # kept with: fetched here, so the runner needs nothing of pfw beforehand.
+      # The variable PFW_PACKAGE names a build of pfw to run in its place, as
+      # the URL of its pfw.tar.gz: one not released yet. A release asset of this
+      # repository is fetched with the job's token, at its API URL
+      # (https://api.github.com/repos/OWNER/REPO/releases/assets/ID).
+      - name: pfw, at the fleet's version
+        env:
+          PFW_PACKAGE: ${{ vars.PFW_PACKAGE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^pfw_version: *//p' inventory/group_vars/all.yml)
+          rm -rf "$RUNNER_TEMP/pfw" && mkdir -p "$RUNNER_TEMP/pfw"
+          if [ -n "$PFW_PACKAGE" ]; then
+            # The token goes only to this repository's own assets.
+            case $PFW_PACKAGE in
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/"*) set -- -H "Authorization: Bearer $GH_TOKEN" ;;
+            *) set -- ;;
+            esac
+            curl -fsSL "$@" -H 'Accept: application/octet-stream' "$PFW_PACKAGE" | tar -xz -C "$RUNNER_TEMP/pfw"
+            echo "::notice::pfw from the variable PFW_PACKAGE, in place of the release $version"
+          else
+            case $version in
+            v[0-9]*) ;;
+            *) echo "::error::inventory/group_vars/all.yml names no released pfw_version"; exit 1 ;;
+            esac
+            curl -fsSL "https://github.com/yeet-src/pfw/releases/download/$version/pfw.tar.gz" | tar -xz -C "$RUNNER_TEMP/pfw"
+          fi
+          echo "$RUNNER_TEMP/pfw/bin" >> "$GITHUB_PATH"
       - uses: astral-sh/setup-uv@v7
       - name: Ansible
         run: |
@@ -54,12 +110,10 @@ jobs:
           install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$PFW_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
           echo "ANSIBLE_PRIVATE_KEY_FILE=$RUNNER_TEMP/deploy_key" >> "$GITHUB_ENV"
-      # Check mode changes no firewall. It does send the commit to each host,
-      # where the plan is worked out against what is running.
       - name: Plan
         env:
           ANSIBLE_FORCE_COLOR: "0"
         run: |
           set -o pipefail
-          ansible-playbook playbooks/deploy.yml --check --diff | tee plan.txt
+          pfw fleet plan | tee plan.txt
           { echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
