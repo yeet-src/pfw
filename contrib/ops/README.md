@@ -174,9 +174,10 @@ and nothing is kept when it stops: [`mon/README.md`](mon/README.md).
 
 ## Setting it up
 
-1. **Each machine** has pfw installed and up, and a user the deploy logs in
-   as, who can run `pfw`: logged in to yeet,
-   and with the `sudo` pfw uses to save its state.
+1. **Each machine** has a user the deploy logs in as, with the `sudo` pfw
+   uses to save its state. pfw itself the first deploy installs, and logs
+   in to yeet, when it is given `YEET_API_KEY`; or it is there already,
+   installed and logged in by hand.
 2. **`pfw hosts add NAME [USER@]ADDRESS`** adds each machine and puts its
    SSH host key in `known_hosts`. Check each key is the one you expect.
 3. **An SSH key** the machines accept goes in the repository's secrets as
@@ -236,7 +237,11 @@ Not tried:
 
 ## Limits
 
-- **No install.** A machine is expected to have pfw already.
+- **An install needs a key, and sudo.** A machine with no pfw gets the
+  installer run on it, and one not logged in to yeet is logged in, with
+  the key in `YEET_API_KEY` where the deploy runs (a secret of the
+  repository, for the workflows). The user a deploy logs in as needs `sudo`
+  with no password for it. With no key, such a machine stops the deploy.
 - **A policy is compiled when it reaches the first machine**, not on the
   pull request.
 - **Interfaces are not part of a trial.** An `attach` or `detach` a deploy

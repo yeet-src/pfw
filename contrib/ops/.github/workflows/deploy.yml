@@ -43,6 +43,7 @@ jobs:
       - name: Deploy
         env:
           ANSIBLE_FORCE_COLOR: "0"
+          YEET_API_KEY: ${{ secrets.YEET_API_KEY }}
         run: |
           set -o pipefail
           ansible-playbook playbooks/deploy.yml --diff | tee deploy.txt

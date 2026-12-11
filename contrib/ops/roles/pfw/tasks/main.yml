@@ -52,6 +52,9 @@
 
 # The commit's objects reach the host in check mode too: the plan compares
 # against them. Nothing pfw reads moves until the branch does, below.
+- name: Set pfw up where it is not
+  ansible.builtin.import_tasks: install.yml
+
 - name: Make a place for the repository
   ansible.builtin.file:
     path: "{{ pfw_ops_dir }}"
