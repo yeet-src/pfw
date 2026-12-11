@@ -150,7 +150,7 @@ if [ -d /sys/class/net ]; then has 'attach offers the interfaces' " $(offers att
 # --no-scan, so no machine is asked for its SSH host key.
 fleet="$root/fleet"
 has 'new makes a fleet' "$(pfw new "$fleet")" 'a fleet at'
-for made in playbooks/deploy.yml roles/pfw/tasks/main.yml library/pfw_state.py inventory/group_vars/edge.yml policies/http/scrapers.pfc .github/workflows/deploy.yml AGENTS.md .git/HEAD; do
+for made in inventory/group_vars/edge.yml policies/http/scrapers.pfc .github/workflows/deploy.yml AGENTS.md .git/HEAD; do
 	if [ -e "$fleet/$made" ]; then pass "the fleet has $made"; else fail "the fleet has no $made"; fi
 done
 refuses 'new leaves a directory that holds something alone' 'not empty' pfw new "$fleet"
@@ -276,8 +276,8 @@ has 'hosts rm offers the hosts' " $(offers -C "$fleet" hosts rm '') " ' build-1 
 has 'hosts add offers its options' "$(offers -C "$fleet" hosts add '')" '--group --tag --canary --no-scan'
 has 'hosts add --group offers the groups' "$(offers -C "$fleet" hosts add x --group '')" 'edge internal'
 
-has 'a new fleet has the monitoring to run beside it' "$(ls "$fleet/mon")" 'docker-compose.yml'
-has 'and a dashboard of the whole fleet, which is JSON' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uid"])' "$fleet/mon/grafana/dashboards/fleet.json" 2>&1)" 'pfw-fleet'
+lacks 'a new fleet holds no copy of the monitoring: pfw fleet mon runs pfw'"'"'s' "$(ls "$fleet")" 'mon'
+has 'pfw has a dashboard of the whole fleet, which is JSON' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uid"])' "$here/contrib/ops/mon/grafana/dashboards/fleet.json" 2>&1)" 'pfw-fleet'
 # But for where it opens: mon/ has minutes of samples, not hours.
 opens() { grep -v '^  "refresh": \|^    "from": ' "$1"; }
 [ "$(opens "$here/contrib/grafana/pfw.json")" = "$(opens "$here/contrib/ops/mon/grafana/dashboards/pfw.json")" ] && pass 'the dashboard in mon/ is the one in contrib/grafana' || fail 'the dashboard in mon/ is not the one in contrib/grafana: copy it over'
@@ -374,6 +374,30 @@ has 'fleet origin names the repository' "$(pfw -C "$menu" fleet show)" 'origin	h
 pfw -C "$menu" fleet origin -
 has 'and - takes it away' "$(pfw -C "$menu" fleet show)" 'origin	'
 refuses 'fleet group refuses all, which is not a group' 'not a name for a group' pfw -C "$menu" fleet group all
+# A fleet holds what is its own, and says which pfw it is kept with.
+lacks 'a new fleet holds no copy of the playbooks' "$(ls "$menu")" 'playbooks'
+lacks 'nor of the role' "$(ls "$menu")" 'roles'
+has 'a new fleet says which pfw it is kept with' "$(pfw -C "$menu" fleet show)" 'version	dev'
+has 'and holds no copy of the tooling' "$(pfw -C "$menu" fleet show | grep '^copies')" 'copies	'
+pfw -C "$menu" fleet version v9.9.9 >/dev/null
+has 'fleet version says another' "$(pfw -C "$menu" fleet version)" 'v9.9.9'
+has 'in all.yml, once' "$(grep -c '^pfw_version: ' "$menu/inventory/group_vars/all.yml")" '1'
+refuses 'fleet version refuses what is not a version' 'is not one' pfw -C "$menu" fleet version latest
+pfw -C "$menu" fleet version dev >/dev/null
+# One made by an older pfw holds a copy of all of it: migrate takes it out.
+old="$root/oldfleet"
+cp -R "$menu" "$old"
+for each in playbooks roles library module_utils ansible.cfg; do cp -R "$here/contrib/ops/$each" "$old/$each"; done
+printf '# changed here\n' >>"$old/roles/pfw/defaults/main.yml"
+has 'fleet show names what an older fleet holds a copy of' "$(pfw -C "$old" fleet show | grep '^copies')" 'playbooks roles library module_utils ansible.cfg'
+cp -R "$old" "$root/oldfleet2"
+migrated=$(pfw -C "$old" fleet migrate v1.2.3 2>&1)
+has 'fleet migrate takes the copy out' "$migrated" 'taken out'
+lacks 'the playbooks are gone' "$(ls "$old")" 'playbooks'
+lacks 'and the role, changed or not: a copy that differs is an older one' "$(ls "$old")" 'roles'
+has 'fleet migrate --keep leaves a part' "$(pfw -C "$root/oldfleet2" fleet migrate v1.2.3 --keep roles 2>&1)" 'left, as asked: roles'
+has 'which is still there' "$(ls "$root/oldfleet2")" 'roles'
+has 'and the fleet says its version' "$(pfw -C "$old" fleet version)" 'v1.2.3'
 has 'fleet show says the fleet has an ID' "$(pfw -C "$menu" fleet show)" "id	$(pfw -C "$menu" fleet id)"
 has 'and the ID is in all.yml, once' "$(grep -c '^pfw_fleet_id: ' "$menu/inventory/group_vars/all.yml")" '1'
 # owner: the fleet a machine belongs to, in a file beside its saved state.

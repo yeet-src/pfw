@@ -64,3 +64,9 @@ pfw_owner_claim: >-
       '--commit', pfw_commit.stdout[:7],
       '--by', pfw_deployer.stdout_lines[1] | default('', true)]
      + (['--take'] if pfw_adopt | bool else []) }}
+
+# The pfw this fleet is kept with, from its all.yml, and the package of it
+# that a deploy installs. A fleet kept with a pfw built from source names no
+# release, and a deploy then installs the latest and moves no machine.
+pfw_version: ""
+pfw_package: "{{ ('https://github.com/yeet-src/pfw/releases/download/' ~ pfw_version ~ '/pfw.tar.gz') if (pfw_version is match('^v[0-9]')) else '' }}"

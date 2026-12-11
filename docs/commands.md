@@ -300,6 +300,41 @@ guide for an agent adding rules. It is a git repository with nothing
 committed. Its `mon/` runs Prometheus and Grafana for the fleet with
 `make mon`, scraping each machine over SSH.
 
+### `pfw fleet plan [--limit HOSTS] [--adopt]`, `pfw fleet deploy`, `pfw fleet status`, `pfw fleet rollback --limit HOST`, `pfw fleet check`, `pfw fleet mon [up|logs|down]`
+
+What is done to a fleet's machines. `plan` shows what a deploy would
+change, `deploy` makes it, `status` asks every firewall, `rollback` undoes
+a machine's last change, and `check` reads the fleet's files as a deploy
+would without reaching a machine. `mon` runs Prometheus and Grafana for
+the fleet. The menus, the page and the fleet's GitHub workflows all run
+these.
+
+The playbooks they run are pfw's own, beside the command, on the fleet's
+inventory. A fleet's repository holds its machines and its policies and no
+copy of the playbooks: a copy is as old as the day it was made. A fleet
+that holds a `roles/` or a `library/` of its own has it used before pfw's,
+which is how a fleet changes one.
+
+### `pfw fleet version [VERSION]`, `pfw fleet migrate [VERSION]`
+
+A fleet says which pfw it is kept with: `pfw_version` in its
+`inventory/group_vars/all.yml`, as a release is tagged. That one word is
+the playbooks a deploy runs, the pfw that runs them, and the pfw a deploy
+installs on a machine, or moves a machine to. `pfw fleet plan` and
+`deploy` are refused by a pfw of another version, and the fleet's
+workflows fetch that release before they run. Moving a fleet to another
+pfw is a commit that changes the word.
+
+`version` prints it, or with a `VERSION` sets it, and replaces the
+fleet's workflows with this pfw's, on the runner they had: they are the one
+part of pfw a fleet holds, since GitHub reads them there. `migrate` is for a fleet
+an older pfw made, which holds a copy of the playbooks: it takes the copy
+out, replaces the workflows with pfw's, and sets the version. A copy that
+differs from pfw's is older far more often than it is changed on purpose,
+and the two cannot be told apart, so all of it goes: `--keep roles` leaves
+a part, which is then used before pfw's. It commits nothing, and git has
+what went.
+
 ### `pfw fleet show`, `pfw fleet found tailscale|aws`, `pfw fleet origin URL|-`, `pfw fleet runner LABEL`, `pfw fleet group GROUP`, `pfw fleet control NAME|-`, `pfw fleet immutable true|false`, `pfw fleet remotes`, `pfw fleet policy POLICY`
 
 What `pfw webconfig` reads and writes the fleet's files with, for any

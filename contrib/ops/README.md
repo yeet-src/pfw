@@ -1,3 +1,17 @@
+> **This directory is pfw's own tooling for fleets.** `pfw new` copies
+> `inventory/`, `policies/` and `.github/` from it into a new fleet, and
+> nothing else: the playbooks, the role and the module here are run from
+> where pfw is installed, by `pfw fleet plan` and `pfw fleet deploy`, at
+> the version a fleet names as `pfw_version`. What follows was written
+> when a fleet held a copy of all of it, and says `ansible-playbook` and
+> `make` where a fleet now says `pfw fleet`.
+>
+> A workflow fetches that release of pfw. The repository variable
+> `PFW_PACKAGE`, the URL of a `pfw.tar.gz` that `make pkg` built, runs
+> that build in its place: one not released yet. An asset of a release of
+> the fleet's own repository is fetched with the job's token, at its API
+> URL (`https://api.github.com/repos/OWNER/REPO/releases/assets/ID`).
+
 # ops: a fleet of pfw firewalls, run from a GitHub repository
 
 A candidate. This is the repository `pfw new DIR` makes: it holds the

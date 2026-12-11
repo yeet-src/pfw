@@ -16,8 +16,8 @@ services:
       MON_SSH_USER: ${MON_SSH_USER:-${USER:-root}}
       PFW_PORT: ${PFW_PORT:-9477}
     volumes:
-      - ../inventory:/fleet/inventory:ro
-      - ../known_hosts:/fleet/known_hosts:ro
+      - ${PFW_FLEET:-..}/inventory:/fleet/inventory:ro
+      - ${PFW_FLEET:-..}/known_hosts:/fleet/known_hosts:ro
       # The key SSH logs in with, or an agent's socket in its place.
       - ${MON_SSH_KEY:-~/.ssh/id_ed25519}:/ssh/key:ro
       - ${MON_SSH_AUTH_SOCK:-/dev/null}:/ssh/agent.sock
