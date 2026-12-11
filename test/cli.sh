@@ -374,6 +374,25 @@ has 'fleet origin names the repository' "$(pfw -C "$menu" fleet show)" 'origin	h
 pfw -C "$menu" fleet origin -
 has 'and - takes it away' "$(pfw -C "$menu" fleet show)" 'origin	'
 refuses 'fleet group refuses all, which is not a group' 'not a name for a group' pfw -C "$menu" fleet group all
+has 'fleet show says the fleet has an ID' "$(pfw -C "$menu" fleet show)" "id	$(pfw -C "$menu" fleet id)"
+has 'and the ID is in all.yml, once' "$(grep -c '^pfw_fleet_id: ' "$menu/inventory/group_vars/all.yml")" '1'
+# owner: the fleet a machine belongs to, in a file beside its saved state.
+export PFW_OWNER_FILE="$root/owner/fleet"
+has 'owner says when no fleet has the machine' "$(pfw owner)" 'no fleet owns this machine'
+has 'owner as JSON is null then' "$(pfw --json owner)" 'null'
+has 'owner claim marks the machine' "$(pfw owner claim one-1 --name acme --origin git@example.com:acme/fleet.git --commit abc1234 --by me@here)" 'belongs to the fleet acme'
+has 'and owner says whose it is' "$(pfw owner)" 'acme'
+has 'and as JSON' "$(pfw --json owner)" '"id":"one-1","name":"acme","origin":"git@example.com:acme/fleet.git","commit":"abc1234","by":"me@here"'
+pfw owner claim one-1 --name acme --commit def5678 --by me@here >/dev/null
+has 'the same fleet claims it again' "$(pfw --json owner)" '"commit":"def5678"'
+refuses 'another fleet is refused' 'belongs to another fleet: acme' pfw owner claim two-2 --name other
+refuses 'and a dry run says the same, and writes nothing' 'belongs to another fleet: acme' pfw owner claim two-2 --name other --dry-run
+has 'it is still the first fleet'"'"'s' "$(pfw --json owner)" '"id":"one-1"'
+has 'unless it takes the machine over' "$(pfw owner claim two-2 --name other --take)" 'belongs to the fleet other'
+refuses 'owner claim refuses an ID that is not one' "takes the fleet's ID" pfw owner claim 'not an id'
+pfw owner release >/dev/null
+has 'owner release leaves it to no fleet' "$(pfw --json owner)" 'null'
+unset PFW_OWNER_FILE
 refuses 'fleet control refuses a machine the fleet has not' 'not a machine of this fleet' pfw -C "$menu" fleet control nope
 # The shells' own halves. bash is driven as it drives a completion: the line
 # and the cursor in, COMPREPLY out.

@@ -51,3 +51,16 @@ pfw_ops_dir: "~/.local/share/pfw-ops"
 
 # This repository's root, on the machine the deploy runs from.
 pfw_ops_root: "{{ playbook_dir | dirname }}"
+
+# Take a machine over that another fleet deploys to: the deploy stops at one
+# otherwise. For the one deploy, as -e pfw_adopt=true.
+pfw_adopt: false
+
+# What marks a machine as this fleet's: `pfw owner claim`, on the machine.
+pfw_owner_claim: >-
+  {{ ['pfw', '--no-color', 'owner', 'claim', pfw_fleet_id,
+      '--name', pfw_fleet_name | default(pfw_ops_root | realpath | basename, true),
+      '--origin', pfw_deployer.stdout_lines[0] | default('', true),
+      '--commit', pfw_commit.stdout[:7],
+      '--by', pfw_deployer.stdout_lines[1] | default('', true)]
+     + (['--take'] if pfw_adopt | bool else []) }}

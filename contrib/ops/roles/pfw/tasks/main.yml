@@ -55,6 +55,43 @@
 - name: Set pfw up where it is not
   ansible.builtin.import_tasks: install.yml
 
+# A machine belongs to one fleet. The deploy marks it with this fleet's ID,
+# and stops at one marked with another's: two fleets on a machine undo each
+# other and neither says so. A fleet with no ID yet, or a machine whose pfw
+# does not know of owners, is deployed to as before.
+- name: Say who deploys
+  ansible.builtin.shell: |
+    printf '%s\n' "$(git remote get-url origin 2>/dev/null || true)"
+    printf '%s@%s\n' "$(id -un)" "$(hostname)"
+  args:
+    chdir: "{{ pfw_ops_root }}"
+  delegate_to: localhost
+  run_once: true
+  check_mode: false
+  changed_when: false
+  register: pfw_deployer
+  when: pfw_fleet_id is defined
+
+- name: Ask which fleet the machine belongs to
+  ansible.builtin.command:
+    argv: "{{ pfw_owner_claim + ['--dry-run'] }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: pfw_owner
+  when: pfw_fleet_id is defined
+
+- name: Stop at a machine another fleet deploys to
+  ansible.builtin.fail:
+    msg: "{{ inventory_hostname }}: {{ (pfw_owner.stdout ~ pfw_owner.stderr) | trim | regex_replace('^✘\\s*', '') }}"
+  when: pfw_fleet_id is defined and pfw_owner.rc == 1
+
+- name: Mark the machine as this fleet's
+  ansible.builtin.command:
+    argv: "{{ pfw_owner_claim }}"
+  changed_when: false
+  when: pfw_fleet_id is defined and pfw_owner.rc == 0
+
 - name: Make a place for the repository
   ansible.builtin.file:
     path: "{{ pfw_ops_dir }}"

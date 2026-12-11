@@ -114,7 +114,8 @@ def main():
         return policy if ":" in policy else "%s:%s%s" % (args["remote"], args["prefix"], policy)
 
     def run(argv, check=True):
-        rc, out, err = module.run_command([pfw, "--no-color"] + argv)
+        # PFW_DEPLOY: pfw does not say of each change that the next deploy undoes it.
+        rc, out, err = module.run_command([pfw, "--no-color"] + argv, environ_update={"PFW_DEPLOY": "1"})
         if check and rc != 0:
             module.fail_json(msg="pfw %s failed: %s" % (" ".join(argv), (out + err).strip()))
         return rc, out

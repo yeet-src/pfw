@@ -61,6 +61,7 @@
 #   pfw confirm                keep what is on trial
 #   pfw rollback               undo the trial now; with none, back to the policy before
 #   pfw save                   keep what was changed from the control page across a restart
+#   pfw owner                  the fleet this machine belongs to, which a deploy writes
 #
 #   pfw knob ls [POLICY]               a policy's knobs, and what each holds
 #   pfw knob set [POLICY] NAME VALUE   set one, for that policy
@@ -271,6 +272,7 @@ help() {
 	row name 'pfw confirm' 'keep what is on trial'
 	row name 'pfw rollback' 'undo the trial now; with none, back to the policy before'
 	row name 'pfw save' 'keep what was changed from the control page across a restart'
+	row name 'pfw owner' 'the fleet this machine belongs to, which a deploy writes'
 	say
 	say "$(label 'knobs')  $(note 'values a policy reads, like a port; without POLICY, the one in place that has the knob')"
 	row name 'pfw knob ls [POLICY]' "a policy's knobs, and what each holds"
@@ -337,7 +339,7 @@ find_yeet() {
 }
 # The commands that say what is wrong, or need no service, run without one.
 [ "${1:-}" = __complete ] || [ -n "$YEET" ] || YEET=$(find_yeet) || case ${1:-} in
-doctor | help | version | config | remote | uninstall | new | hosts | menuconfig | fleet | '') YEET='' ;;
+doctor | help | version | config | remote | uninstall | new | hosts | menuconfig | fleet | owner | '') YEET='' ;;
 *) die "no runnable yeet on PATH: pfw doctor says what else is missing" ;;
 esac
 
@@ -383,6 +385,17 @@ ask() {
 # Ask, print the reply, and exit unless it was ok.
 send() {
 	if ask "$format"; then say "$reply"; else
+		say "$reply"
+		exit 1
+	fi
+}
+
+# A status, with the fleet the machine belongs to in it.
+send_status() {
+	if ask "$format"; then
+		owned
+		say "$reply"
+	else
 		say "$reply"
 		exit 1
 	fi
@@ -727,6 +740,153 @@ knob() {
 }
 
 # ---- saving -----------------------------------------------------------------
+
+# ---- owner -------------------------------------------------------------------
+
+# The fleet a machine belongs to. A deploy writes it, in a file beside the
+# firewall's saved state, and a deploy from another fleet reads it and
+# stops: without it two fleets undo each other on one machine and neither
+# says so. It is a file of its own and not part of the state, which the
+# service hands back whole and knows no fleet.
+#
+# Lines of two fields with a tab between:
+#
+#   fleet    ID        what is compared: the fleet's own, from its all.yml
+#   name     NAME      what the fleet is called, for a person to read
+#   origin   URL       where its repository is
+#   commit   COMMIT    the last commit deployed
+#   by       WHO       who deployed it, as USER@HOST
+#   at       WHEN      and when, in UTC
+owner_file() {
+	[ -z "${PFW_OWNER_FILE:-}" ] || {
+		printf '%s\n' "$PFW_OWNER_FILE"
+		return
+	}
+	state=/var/lib/pfw/state.js
+	! source=$(service_source 2>/dev/null) || state=$(service_arg "$source/service.toml" state-file "$state")
+	printf '%s/fleet\n' "$(dirname "$state")"
+}
+owner_field() { [ ! -f "$owner" ] || sed -n "s/^$1$TAB//p" "$owner" | head -n 1; }
+json_word() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+# The owner as a JSON object, or null.
+owner_json() {
+	owner=$(owner_file)
+	[ -n "$(owner_field fleet)" ] || {
+		printf null
+		return
+	}
+	printf '{"id":"%s","name":"%s","origin":"%s","commit":"%s","by":"%s","at":"%s"}' \
+		"$(json_word "$(owner_field fleet)")" "$(json_word "$(owner_field name)")" "$(json_word "$(owner_field origin)")" \
+		"$(json_word "$(owner_field commit)")" "$(json_word "$(owner_field by)")" "$(json_word "$(owner_field at)")"
+}
+# The owner as one line of `pfw status`, or nothing.
+owner_line() {
+	owner=$(owner_file)
+	held=$(owner_field fleet)
+	[ -n "$held" ] || return 0
+	named=$(owner_field name)
+	commit=$(owner_field commit)
+	printf '  %s    %s' "$(label fleet)" "$(strong "${named:-$held}")"
+	[ -z "$commit" ] || printf '   %s' "$(note "deployed $commit$(by=$(owner_field by) && [ -n "$by" ] && printf ' by %s' "$by")$(at=$(owner_field at) && [ -n "$at" ] && printf ', %s' "$at")")"
+	printf '\n'
+}
+# Said after a change made by hand on a machine a fleet deploys to.
+owner_caution() {
+	[ -z "${PFW_DEPLOY:-}" ] && [ "$format" != json ] || return 0
+	owner=$(owner_file)
+	held=$(owner_field fleet)
+	[ -n "$held" ] || return 0
+	named=$(owner_field name)
+	caution "this machine belongs to the fleet ${named:-$held}: its next deploy puts back what the fleet's files say"
+}
+# A status reply with the owner in it: a line of the text, a key of the JSON.
+owned() {
+	is_local || return 0
+	if [ "$format" = json ]; then
+		case $reply in *'}') reply="${reply%\}},\"fleet\":$(owner_json)}" ;; esac
+	else
+		line=$(owner_line)
+		[ -z "$line" ] || reply="$reply
+$line"
+	fi
+}
+
+owner() {
+	action=${1:-show}
+	[ $# -eq 0 ] || shift
+	owner=$(owner_file)
+	case $action in
+	show)
+		[ $# -eq 0 ] || usage
+		if [ "$format" = json ]; then
+			owner_json
+			printf '\n'
+		elif [ -n "$(owner_field fleet)" ]; then
+			say "$(label fleet)   $(strong "$(owner_field name)")  $(note "$(owner_field fleet)")"
+			say "$(label origin)  $(value "$(owner_field origin)")"
+			say "$(label last)    $(value "$(owner_field commit)") $(note "by $(owner_field by), $(owner_field at)")"
+		else
+			say "$(note 'no fleet owns this machine: a deploy claims it')"
+		fi
+		;;
+	claim)
+		id='' name='' origin='' commit='' by='' take='' dry=''
+		while [ $# -gt 0 ]; do
+			case $1 in
+			--name | --origin | --commit | --by)
+				[ $# -ge 2 ] || usage
+				eval "${1#--}=\$2"
+				shift
+				;;
+			--take) take=1 ;;
+			--dry-run) dry=1 ;;
+			-*) die "pfw owner claim takes the fleet's ID, and --name, --origin, --commit, --by, --take and --dry-run" ;;
+			*)
+				[ -z "$id" ] || usage
+				id=$1
+				;;
+			esac
+			shift
+		done
+		case $id in '' | *[!A-Za-z0-9._-]*) die "pfw owner claim takes the fleet's ID: letters, digits, dots and dashes" ;; esac
+		held=$(owner_field fleet)
+		if [ -n "$held" ] && [ "$held" != "$id" ] && [ -z "$take" ]; then
+			named=$(owner_field name)
+			from=$(owner_field origin)
+			die "this machine belongs to another fleet: ${named:-$held}${from:+ ($from)}, last deployed $(owner_field at) by $(owner_field by). To take it over, deploy with -e pfw_adopt=true"
+		fi
+		if [ -n "$dry" ]; then
+			[ "$held" = "$id" ] || say "$(warn '▲') $(label 'would claim this machine for') $(strong "${name:-$id}")$([ -z "$held" ] || printf ', %s' "$(note "taking it from $(owner_field name)")")"
+			return 0
+		fi
+		# One field a line: what holds a tab or a line break is cut at it.
+		one() { printf '%s' "$1" | tr '\t\n\r' '   '; }
+		staged=$(mktemp)
+		printf 'fleet\t%s\nname\t%s\norigin\t%s\ncommit\t%s\nby\t%s\nat\t%s\n' "$id" "$(one "$name")" "$(one "$origin")" "$(one "$commit")" "$(one "$by")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$staged"
+		chmod 0644 "$staged"
+		as_owner=''
+		parent=$(dirname "$owner")
+		while [ ! -e "$parent" ]; do parent=$(dirname "$parent"); done
+		[ -w "$parent" ] || as_owner=sudo
+		$as_owner mkdir -p "$(dirname "$owner")" && $as_owner cp "$staged" "$owner.new" && $as_owner mv "$owner.new" "$owner" || {
+			rm -f "$staged"
+			die "could not write $owner"
+		}
+		rm -f "$staged"
+		[ "$format" = json ] || say "$(ok '✔') $(label 'this machine belongs to the fleet') $(strong "${name:-$id}")"
+		;;
+	release)
+		[ $# -eq 0 ] || usage
+		[ -f "$owner" ] || return 0
+		as_owner=''
+		[ -w "$(dirname "$owner")" ] || as_owner=sudo
+		$as_owner rm -f "$owner" || die "could not remove $owner"
+		[ "$format" = json ] || say "$(ok '✔') $(label 'no fleet owns this machine')"
+		;;
+	*) die "no such owner command: $action (show, claim, release)" ;;
+	esac
+}
+
 # An isolate has no storage, so the service hands back its state (the
 # interfaces and the active policy) as a module and names the file its next
 # start imports. Only a service on
@@ -781,6 +941,7 @@ save() {
 		if [ "$format" = json ]; then :; elif [ -n "${trial:-}" ]; then
 			say "$(ok '✔') $(label 'a restart before you confirm comes back to what ran before, saved at') $(value "$target")"
 		else say "$(ok '✔') $(label 'saved for restarts at') $(value "$target")"; fi
+		owner_caution
 	else
 		caution "not saved: could not write $target"
 	fi
@@ -1540,7 +1701,7 @@ __complete() {
 	if [ $# -le 1 ]; then
 		offer up down restart status doctor setup logs metrics upgrade uninstall \
 			interfaces attach detach remote pull ls apply clear shadow enforce offenders \
-			confirm rollback save knob config new hosts menuconfig version help -C --json --color --no-color --help --version
+			confirm rollback save owner knob config new hosts menuconfig version help -C --json --color --no-color --help --version
 		return
 	fi
 	verb=$1
@@ -1672,6 +1833,9 @@ new_fleet() {
 	git -C "$1" init --quiet
 	# The branch your git starts a repository on; the deploy workflow takes main or master.
 	git -C "$1" symbolic-ref HEAD "refs/heads/$(git config --get init.defaultBranch || printf main)"
+	# Its own ID, which the machines it deploys to are marked with.
+	fleet=$(cd "$1" && pwd)
+	fleet_id_ensure >/dev/null
 
 	say "$(ok '✔') $(label 'a fleet at') $(value "$1")"
 	say "  $(note "pfw -C $1 hosts add NAME [USER@]ADDRESS --group edge")  add a machine"
@@ -2448,6 +2612,19 @@ fleet_immutable_save() {
 	[ "$1" != true ] || printf '\n%s\npfw_control_immutable: true\n' "$IMMUTABLE_SAID" >>"$kept"
 	mv "$kept" "$af"
 }
+# The fleet's own ID, in all.yml: what a machine it deploys to is marked
+# with, so a deploy from another fleet stops. It is made once and kept.
+FLEET_ID_SAID='# This fleet, as the machines it deploys to know it: a deploy from another
+# fleet stops at a machine marked with this one. Keep it; a copy of this
+# repository that is to be another fleet wants another.'
+fleet_id() { yaml_scalar "$(group_file all)" pfw_fleet_id; }
+fleet_id_ensure() {
+	[ -n "$(fleet_id)" ] || {
+		made=$(uuidgen 2>/dev/null) || made=$(cat /proc/sys/kernel/random/uuid 2>/dev/null) || made=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+		printf '\n%s\npfw_fleet_id: %s\n' "$FLEET_ID_SAID" "$(printf '%s' "$made" | tr 'A-Z' 'a-z')" >>"$(group_file all)"
+	}
+	fleet_id
+}
 fleet_remotes_save() {
 	af=$(group_file all)
 	kept=$(mktemp)
@@ -3045,6 +3222,7 @@ menuconfig() {
 # `show` is lines of fields with tabs between, the first naming the line:
 #
 #   fleet      DIR
+#   id         ID                 the fleet's own, which its machines are marked with
 #   control    MACHINE            the machine that serves the control page
 #   immutable  true|false
 #   origin     URL                the repository on GitHub, or nothing
@@ -3062,6 +3240,7 @@ menuconfig() {
 #   pknob      POLICY NAME DESCRIPTION  a knob the policy says it has
 fleet_show() {
 	printf 'fleet\t%s\n' "$fleet"
+	printf 'id\t%s\n' "$(fleet_id)"
 	printf 'control\t%s\n' "$(fleet_control)"
 	printf 'immutable\t%s\n' "$([ "$(fleet_immutable)" = true ] && printf true || printf false)"
 	printf 'origin\t%s\n' "$(git -C "$fleet" remote get-url origin 2>/dev/null || true)"
@@ -3224,6 +3403,11 @@ fleet_command() {
 			[ -z "$named" ] || printf 'found\t%s\t%s\t%s\n' "$(host_name_of "$named")" "$at" "${about:--}"
 		done
 		;;
+	id)
+		# The fleet's ID, made now when it has none: all.yml is then changed.
+		[ $# -eq 0 ] || usage
+		fleet_id_ensure
+		;;
 	origin)
 		[ $# -eq 1 ] || die "pfw fleet origin takes the repository's URL, or - for none"
 		git -C "$fleet" remote remove origin 2>/dev/null || true
@@ -3238,7 +3422,7 @@ fleet_command() {
 		source=$(policy_source "$1") || die "no such policy in this fleet: $1"
 		cat "$source"
 		;;
-	*) die "no such fleet command: $action (show, group, control, immutable, remotes, origin, runner, found, policy)" ;;
+	*) die "no such fleet command: $action (show, id, group, control, immutable, remotes, origin, runner, found, policy)" ;;
 	esac
 }
 
@@ -3384,7 +3568,10 @@ restart)
 	;;
 status)
 	[ $# -eq 0 ] || usage
-	printf '@%s status\n' "$format" | send
+	printf '@%s status\n' "$format" | send_status
+	;;
+owner)
+	owner "$@"
 	;;
 offenders)
 	[ $# -eq 0 ] || usage
