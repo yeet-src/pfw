@@ -278,6 +278,14 @@ guide for an agent adding rules. It is a git repository with nothing
 committed. Its `mon/` runs Prometheus and Grafana for the fleet with
 `make mon`, scraping each machine over SSH.
 
+### `pfw fleet show`, `pfw fleet found tailscale|aws`, `pfw fleet origin URL|-`, `pfw fleet runner LABEL`, `pfw fleet group GROUP`, `pfw fleet control NAME|-`, `pfw fleet immutable true|false`, `pfw fleet remotes`, `pfw fleet policy POLICY`
+
+What `pfw webconfig` reads and writes the fleet's files with, for any
+other front end to use. `show` prints what the files hold as lines of
+fields with tabs between; `group` and `remotes` take theirs on stdin in the
+same lines; the head of that part of `bin/pfw` lists them. A group is
+written whole: what stdin does not say of it is left out of its file.
+
 ### `pfw menuconfig [-T] [DIR]`
 
 Sets a fleet up from menus, making it first when `DIR` is not there. With

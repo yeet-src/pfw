@@ -350,6 +350,31 @@ has 'menuconfig -T is the menus as lines of text' "$(printf 'q\n' | pfw menuconf
 refuses 'menuconfig refuses an option it does not know' 'pfw menuconfig takes -T' pfw menuconfig --nope
 refuses 'menuconfig has no --json' 'no --json' pfw --json menuconfig "$menu"
 
+shown=$(pfw -C "$menu" fleet show)
+has 'fleet show says where the fleet is' "$shown" "fleet	$menu"
+has 'and names each machine' "$shown" 'machine	'
+has 'and each group, with what its file says' "$shown" 'group	edge	group	yes'
+has 'and each policy there is to choose' "$shown" 'policy	http/scrapers.pfc	'
+printf 'set\tshadow\ttrue\nset\ttrial\t5m\nset\tinterfaces\teth0 eth1\nset\tdefault\thttp/scrapers.pfc\nroute\thttp/scrapers.pfc|8443|||\nknob\thttp/scrapers.pfc\tport\t8080\nknob\tgone.pfc\tport\t1\ncommand\tpfw status\n' | pfw -C "$menu" fleet group edge >/dev/null
+written=$(cat "$menu/inventory/group_vars/edge.yml")
+has 'fleet group writes the group as the menus would' "$written" 'pfw_interfaces: [eth0, eth1]'
+has 'with its routes' "$written" '    port: 8443'
+has 'and its knobs' "$written" '    port: 8080'
+lacks 'but not a knob of a policy that has no place' "$written" 'gone.pfc'
+has 'and fleet show reads it back' "$(pfw -C "$menu" fleet show)" 'route	edge	http/scrapers.pfc|8443|||'
+said=$(printf 'set\ttrial\tsoon\n' | pfw -C "$menu" fleet group edge 2>&1 || true)
+has 'fleet group refuses a trial that is not one' "$said" 'a trial is a number'
+has 'and leaves the file as it was' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_trial: 5m'
+refuses 'fleet found lists a tailnet or AWS, and nothing else' 'takes tailscale or aws' pfw -C "$menu" fleet found gcp
+refuses 'fleet found aws refuses an option it does not know' 'takes --region' pfw -C "$menu" fleet found aws --nope
+pfw -C "$menu" fleet runner self-hosted
+has 'fleet runner says what the workflows run on' "$(pfw -C "$menu" fleet show)" 'runner	self-hosted'
+pfw -C "$menu" fleet origin https://github.com/acme/fleet.git
+has 'fleet origin names the repository' "$(pfw -C "$menu" fleet show)" 'origin	https://github.com/acme/fleet.git'
+pfw -C "$menu" fleet origin -
+has 'and - takes it away' "$(pfw -C "$menu" fleet show)" 'origin	'
+refuses 'fleet group refuses all, which is not a group' 'not a name for a group' pfw -C "$menu" fleet group all
+refuses 'fleet control refuses a machine the fleet has not' 'not a machine of this fleet' pfw -C "$menu" fleet control nope
 # The shells' own halves. bash is driven as it drives a completion: the line
 # and the cursor in, COMPREPLY out.
 if command -v bash >/dev/null 2>&1; then
