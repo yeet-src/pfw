@@ -1501,6 +1501,23 @@ doctor() {
 		done
 	fi
 
+	# In a fleet's directory: what the fleet is kept with, from here.
+	if fleet=$(fleet_dir 2>/dev/null); then
+		section 'the fleet here'
+		good 'fleet' "$fleet"
+		tools=$(fleet_tools)
+		while IFS=$TAB read -r kind named state what fix; do
+			[ "$kind" = tool ] || continue
+			case $state in
+			ok) good "$named" "$what" ;;
+			warn) warned "$named" "$what" "$fix" ;;
+			*) failed "$named" "$what" "$fix" ;;
+			esac
+		done <<-TOOLS
+			$tools
+		TOOLS
+	fi
+
 	say
 	summary
 }
@@ -2257,6 +2274,60 @@ hosts_ls() {
 # What a tailnet or an AWS account has, a machine a line: NAME, ADDRESS and
 # a word about it, with tabs between.
 # Each asks the tool the person already uses, with the access it already has.
+
+# What a fleet is kept with, on the machine that holds its repository: the
+# tools `pfw menuconfig` and `pfw webconfig` run, and whether each is there
+# and has the access it needs. A line each, with tabs between:
+#
+#   tool  NAME  STATE  WHAT  FIX      STATE is ok, warn or fail
+#
+# A deploy cannot be planned or made without Ansible, and the page is not
+# served without Node: those fail. The rest are for one part each, and warn.
+fleet_tools() {
+	tool() { printf 'tool\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}"; }
+
+	if ! command -v node >/dev/null 2>&1; then
+		tool node fail 'not installed' 'the page of pfw webconfig needs Node 22.17 or newer; pfw menuconfig does the same from menus'
+	else
+		has=$(node --version 2>/dev/null | sed 's/^v//')
+		major=${has%%.*} rest=${has#*.}
+		minor=${rest%%.*}
+		if [ "${major:-0}" -gt 22 ] || { [ "${major:-0}" -eq 22 ] && [ "${minor:-0}" -ge 17 ]; }; then tool node ok "$has"
+		else tool node fail "$has is older than 22.17" 'the page of pfw webconfig needs Node 22.17 or newer'; fi
+	fi
+
+	if command -v ansible-playbook >/dev/null 2>&1; then
+		tool ansible ok "$(ansible-playbook --version 2>/dev/null | sed -n '1s/^ansible-playbook *//p' | tr -d '[]')"
+	else
+		tool ansible fail 'not installed' 'a plan and a deploy need it: pip install ansible-core'
+	fi
+
+	if ! command -v tailscale >/dev/null 2>&1; then
+		tool tailscale warn 'not installed' "machines are not listed from a tailnet: add them by address"
+	elif ! command -v jq >/dev/null 2>&1; then
+		tool tailscale warn 'jq is not installed' "it reads what tailscale lists: install jq"
+	elif ! status=$(${DEADLINE:+timeout 8} tailscale status --json 2>/dev/null) || [ "$(printf '%s' "$status" | jq -r '.BackendState // empty')" != Running ]; then
+		tool tailscale warn 'not running, or not logged in' 'tailscale up'
+	else
+		tool tailscale ok "$(printf '%s' "$status" | jq -r '(.CurrentTailnet.Name // .MagicDNSSuffix // "logged in")')"
+	fi
+
+	if ! command -v aws >/dev/null 2>&1; then
+		tool aws warn 'not installed' "machines are not listed from AWS: add them by address"
+	elif account=$(${DEADLINE:+timeout 10} aws sts get-caller-identity --query Account --output text 2>/dev/null) && [ -n "$account" ]; then
+		tool aws ok "account $account"
+	else
+		tool aws warn 'no credentials that work' 'aws configure, or aws sso login'
+	fi
+
+	if ! command -v gh >/dev/null 2>&1; then
+		tool gh warn 'not installed' "the deploy key and the environment are set on GitHub by hand"
+	elif said=$(${DEADLINE:+timeout 10} gh auth status --hostname github.com 2>&1); then
+		tool gh ok "logged in as $(printf '%s\n' "$said" | sed -n 's/.*account \([^ ]*\).*/\1/p' | head -n 1)"
+	else
+		tool gh warn 'not logged in' 'gh auth login'
+	fi
+}
 
 # The Linux machines of the tailnet, this one included, by the name Tailscale
 # knows each by, at its MagicDNS name.
@@ -3596,6 +3667,10 @@ fleet_command() {
 			[ -z "$named" ] || printf 'found\t%s\t%s\t%s\n' "$(host_name_of "$named")" "$at" "${about:--}"
 		done
 		;;
+	tools)
+		[ $# -eq 0 ] || usage
+		fleet_tools
+		;;
 	plan | deploy | status | rollback | check) fleet_run "$action" "$@" ;;
 	mon) fleet_mon "$@" ;;
 	migrate) fleet_migrate "$@" ;;
@@ -3627,7 +3702,7 @@ fleet_command() {
 		source=$(policy_source "$1") || die "no such policy in this fleet: $1"
 		cat "$source"
 		;;
-	*) die "no such fleet command: $action (show, plan, deploy, status, rollback, check, mon, migrate, version, id, group, control, immutable, remotes, origin, runner, found, policy)" ;;
+	*) die "no such fleet command: $action (show, plan, deploy, status, rollback, check, mon, migrate, version, id, tools, group, control, immutable, remotes, origin, runner, found, policy)" ;;
 	esac
 }
 

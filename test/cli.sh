@@ -399,6 +399,9 @@ lacks 'and the role, changed or not: a copy that differs is an older one' "$(ls 
 has 'fleet migrate --keep leaves a part' "$(pfw -C "$root/oldfleet2" fleet migrate v1.2.3 --keep roles 2>&1)" 'left, as asked: roles'
 has 'which is still there' "$(ls "$root/oldfleet2")" 'roles'
 has 'and the fleet says its version' "$(pfw -C "$old" fleet version)" 'v1.2.3'
+tools=$(pfw -C "$menu" fleet tools)
+has 'fleet tools says of Node whether it is there' "$tools" 'tool	node	'
+has 'and of Ansible, Tailscale, AWS and gh' "$(printf '%s\n' "$tools" | cut -f 2 | tr '\n' ' ')" 'node ansible tailscale aws gh'
 has 'fleet show says the fleet has an ID' "$(pfw -C "$menu" fleet show)" "id	$(pfw -C "$menu" fleet id)"
 has 'and the ID is in all.yml, once' "$(grep -c '^pfw_fleet_id: ' "$menu/inventory/group_vars/all.yml")" '1'
 # owner: the fleet a machine belongs to, in a file beside its saved state.
