@@ -350,6 +350,7 @@ has 'menuconfig -T is the menus as lines of text' "$(printf 'q\n' | pfw menuconf
 refuses 'menuconfig refuses an option it does not know' 'pfw menuconfig takes -T' pfw menuconfig --nope
 refuses 'menuconfig has no --json' 'no --json' pfw --json menuconfig "$menu"
 
+# fleet: what the menus read and write, a line each, for the page of webconfig.
 shown=$(pfw -C "$menu" fleet show)
 has 'fleet show says where the fleet is' "$shown" "fleet	$menu"
 has 'and names each machine' "$shown" 'machine	'
@@ -422,6 +423,19 @@ pfw owner release >/dev/null
 has 'owner release leaves it to no fleet' "$(pfw --json owner)" 'null'
 unset PFW_OWNER_FILE
 refuses 'fleet control refuses a machine the fleet has not' 'not a machine of this fleet' pfw -C "$menu" fleet control nope
+refuses 'webconfig refuses an option it does not know' 'pfw webconfig takes --listen' pfw webconfig --nope
+refuses 'menuconfig --web is the page, and not lines of text as well' 'not both' pfw menuconfig -T --web "$menu"
+refuses 'menuconfig --listen goes with --web' 'goes with --web' pfw menuconfig --listen 127.0.0.1:1 "$menu"
+has 'the menus have a row that leads to the page' "$(answers q)" 'Web: leave the menus'
+# The server is stood in for: what it would be started with is what matters.
+mkdir -p "$root/webstub" "$root/webpage"
+: >"$root/webpage/index.html"
+export PFW_WEBCONFIG_PAGE="$root/webpage"
+printf '#!/bin/sh\nprintf "node %%s fleet=%%s listen=%%s\\n" "$(basename "$1")" "$PFW_FLEET" "$PFW_WEBCONFIG_LISTEN"\n' >"$root/webstub/node"
+chmod +x "$root/webstub/node"
+has 'menuconfig --web starts the page on the fleet' "$(PATH="$root/webstub:$PATH" pfw menuconfig --web --listen 127.0.0.1:7999 "$menu" 2>&1)" "node server.mjs fleet=$menu listen=127.0.0.1:7999"
+has 'and the row of the menus starts it where it is told' "$(printf 'w\n127.0.0.1:7998\n' | PATH="$root/webstub:$root/stub:$PATH" pfw menuconfig "$menu" 2>&1)" "node server.mjs fleet=$menu listen=127.0.0.1:7998"
+
 # The shells' own halves. bash is driven as it drives a completion: the line
 # and the cursor in, COMPREPLY out.
 if command -v bash >/dev/null 2>&1; then

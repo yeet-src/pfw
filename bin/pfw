@@ -17,6 +17,10 @@
 #
 #   pfw new DIR                a fleet: a repository that says what many firewalls run,
 #                                 deployed over SSH with Ansible (its README says how)
+#   pfw menuconfig --web [--listen ADDRESS[:PORT]] [DIR]
+#                           the menus as a page in a browser: a server on this machine, for
+#                           as long as it runs, that writes the fleet's files as the menus do.
+#                           pfw webconfig is the same, and the menus have a row that leads to it
 #   pfw menuconfig [-T] [DIR]  set a fleet up from menus, making it first if it is not there:
 #                                 its machines, what each group runs, the remotes, and GitHub.
 #                                 Full-screen on a terminal, as the kernel's is; -T is text
@@ -233,7 +237,8 @@ help() {
 	say
 	say "$(label 'a fleet')  $(note 'many firewalls, kept in a repository and deployed over SSH')"
 	row name 'pfw new DIR' 'make the repository: machines, what they run, the deploy'
-	row name 'pfw menuconfig [-T] [DIR]' 'set a fleet up from menus, full-screen; -T for lines of text'
+	row name 'pfw menuconfig [-T | --web] [DIR]' 'set a fleet up from menus, full-screen; -T for lines of text; --web for a page'
+	row name '  --web [--listen ADDRESS[:PORT]]' 'the menus as a page in a browser, served from this machine; also pfw webconfig'
 	row name 'pfw hosts add NAME ADDRESS' 'add a machine, as [USER@]ADDRESS[:PORT], and its SSH host key'
 	row name '  --group GROUP  --canary' 'the group that says what it runs; deployed to first'
 	row name '  --tag TAG' 'a mark of your own, such as prod: a deploy can be limited to it'
@@ -339,7 +344,7 @@ find_yeet() {
 }
 # The commands that say what is wrong, or need no service, run without one.
 [ "${1:-}" = __complete ] || [ -n "$YEET" ] || YEET=$(find_yeet) || case ${1:-} in
-doctor | help | version | config | remote | uninstall | new | hosts | menuconfig | fleet | owner | '') YEET='' ;;
+doctor | help | version | config | remote | uninstall | new | hosts | menuconfig | fleet | webconfig | owner | '') YEET='' ;;
 *) die "no runnable yeet on PATH: pfw doctor says what else is missing" ;;
 esac
 
@@ -1874,7 +1879,7 @@ __complete() {
 	if [ $# -le 1 ]; then
 		offer up down restart status doctor setup logs metrics upgrade uninstall \
 			interfaces attach detach remote pull ls apply clear shadow enforce offenders \
-			confirm rollback save owner knob config new hosts menuconfig version help -C --json --color --no-color --help --version
+			confirm rollback save owner knob config new hosts menuconfig webconfig version help -C --json --color --no-color --help --version
 		return
 	fi
 	verb=$1
@@ -3388,6 +3393,7 @@ menu_main() {
 		item 7 "Commit$([ "$changed" -eq 0 ] || printf ' the %s files changed' "$changed")"
 		item 8 'Control page: the machine that serves it, for every firewall' "$(c=$(fleet_control); printf '%s' "${c:-none}")" value
 		item 9 'Immutable mode: the control page changes nothing' "$(r=$(fleet_immutable); printf '%s' "${r:-false}")" flag
+		item w 'Web: leave the menus for the same, as a page in a browser'
 		leave q quit
 		choose
 		case $answer in
@@ -3420,6 +3426,17 @@ menu_main() {
 			esac
 			;;
 		9) fleet_immutable_save "$([ "$(fleet_immutable)" = true ] && printf false || printf true)" ;;
+		w)
+			command -v node >/dev/null 2>&1 || {
+				say "$(warn 'the page needs Node, which is not installed here')"
+				continue
+			}
+			asked 'Where the page listens, as ADDRESS[:PORT]. Loopback is reached over SSH; whoever reaches another address, with the token it prints, can deploy.' 127.0.0.1:7778
+			[ -n "$answer" ] || continue
+			# What is not committed stays so: the page shows it, and commits it.
+			go_web=$answer
+			return 0
+			;;
 		q | b)
 			# As the kernel's asks on the way out whether to save.
 			[ "$changed" -eq 0 ] || ! agreed "$changed files changed and are not committed, and a deploy sends only what is. Commit them?" || menu_commit
@@ -3430,11 +3447,17 @@ menu_main() {
 }
 
 menuconfig() {
-	text=''
+	text='' web='' web_listen='' go_web=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		-T | --text) text=1 ;;
-		-*) die "pfw menuconfig takes -T, for menus as lines of text, and a directory" ;;
+		-w | --web) web=1 ;;
+		-l | --listen)
+			[ $# -ge 2 ] || usage
+			web_listen=$2
+			shift
+			;;
+		-*) die "pfw menuconfig takes -T, for menus as lines of text, --web, for a page in a browser, and a directory" ;;
 		*)
 			[ -z "$FLEET" ] || usage
 			FLEET=$1
@@ -3443,6 +3466,12 @@ menuconfig() {
 		shift
 	done
 	[ "$format" != json ] || die "pfw menuconfig talks to a person: there is no --json for it"
+	[ -z "$web" ] || [ -z "$text" ] || die "pfw menuconfig takes -T or --web, not both"
+	[ -n "$web" ] || [ -z "$web_listen" ] || die "--listen goes with --web"
+	if [ -n "$web" ]; then
+		webconfig ${web_listen:+--listen "$web_listen"}
+		return
+	fi
 
 	if [ -z "$text" ] && [ -t 0 ] && [ -t 1 ]; then
 		ui=$(command -v dialog >/dev/null 2>&1 && printf dialog || { command -v whiptail >/dev/null 2>&1 && printf whiptail; }) || ui=''
@@ -3452,6 +3481,7 @@ menuconfig() {
 	[ -n "$ui" ] || {
 		trap 'rm -f "$m_rows" "$m_seen"' EXIT
 		menu_main
+		[ -z "$go_web" ] || menu_to_web
 		return
 	}
 
@@ -3464,6 +3494,22 @@ menuconfig() {
 	# A box is waited on, not run, so a Ctrl-C has to take it down by hand.
 	trap '[ -z "${box_pid:-}" ] || kill "$box_pid" 2>/dev/null; exit 130' INT TERM
 	menu_main >"$notes" 2>&1
+	[ -z "$go_web" ] || {
+		# The screen goes back first: the page's address is printed on it.
+		clear >/dev/tty 2>/dev/null
+		cat "$notes" >/dev/tty 2>/dev/null
+		: >"$notes"
+		menu_to_web
+	}
+}
+
+# Out of the menus and into the page, on the fleet the menus were in. The
+# server takes this script's place, so what the menus kept is put away first.
+menu_to_web() {
+	rm -f "$m_rows" "$m_seen" ${notes:+"$notes"} ${m_items:+"$m_items"} ${m_result:+"$m_result"}
+	trap - EXIT INT TERM WINCH
+	FLEET=$fleet
+	webconfig --listen "$go_web"
 }
 
 # ---- fleet: the fleet's files, for a front end that is not the menus ----------
@@ -3706,6 +3752,60 @@ fleet_command() {
 	esac
 }
 
+# ---- webconfig --------------------------------------------------------------
+
+# The menus as a page in a browser. The page is served by a small server of
+# its own, in Node, beside this script: it runs on the machine that has the
+# fleet's files and the SSH key a deploy uses, for as long as it is wanted,
+# and it writes the files through `pfw fleet` and `pfw hosts`. The page
+# is built from web/, with the control page's lib and components, into
+# web/build-webconfig. It is not the control page, which a machine's pfw
+# serves: this one writes files, which a yeet service cannot.
+webconfig_dir() {
+	self=$(command -v -- "$0") && here=$(cd "$(dirname "$self")" && pwd) || return 1
+	for candidate in "$here/../webconfig" "$here/../share/pfw/webconfig"; do
+		if [ -f "$candidate/server.mjs" ]; then
+			(cd "$candidate" && pwd)
+			return
+		fi
+	done
+	return 1
+}
+
+webconfig() {
+	listen=127.0.0.1:7778
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-l | --listen)
+			[ $# -ge 2 ] || usage
+			listen=$2
+			shift
+			;;
+		-*) die "pfw webconfig takes --listen ADDRESS[:PORT], and a directory" ;;
+		*)
+			[ -z "$FLEET" ] || usage
+			FLEET=$1
+			;;
+		esac
+		shift
+	done
+	case $listen in *:*) ;; *) listen=$listen:7778 ;; esac
+	fleet=$(fleet_dir) || die "${FLEET:-this directory} is not a fleet: pfw new DIR makes one, and pfw webconfig DIR works in it"
+	command -v node >/dev/null 2>&1 || die "pfw webconfig needs Node, which is not installed here: pfw menuconfig does the same from menus"
+	served=$(webconfig_dir) || die "the page's server is not beside pfw: run it from a checkout of pfw that has webconfig/"
+	page=''
+	# PFW_WEBCONFIG_PAGE names the built page when it is somewhere else.
+	for candidate in "${PFW_WEBCONFIG_PAGE:-}" "$served/../web/build-webconfig" "$served/page"; do
+		[ -z "$candidate" ] || [ ! -f "$candidate/index.html" ] || {
+			page=$(cd "$candidate" && pwd)
+			break
+		}
+	done
+	[ -n "$page" ] || die "the page is not built: in the checkout, make, or npm --prefix web ci && npm --prefix web run build:webconfig"
+	self=$(command -v -- "$0")
+	PFW_BIN=$(cd "$(dirname "$self")" && pwd)/$(basename "$self") PFW_FLEET=$fleet PFW_WEBCONFIG_LISTEN=$listen PFW_WEBCONFIG_PAGE=$page exec node "$served/server.mjs"
+}
+
 # ---- main -------------------------------------------------------------------
 
 if [ -n "$wants_version" ] || [ "${1:-}" = version ]; then
@@ -3721,7 +3821,7 @@ verb=$1
 shift
 # What `enforce` was called before, kept for the scripts that still say it.
 [ "$verb" != unshadow ] || verb=enforce
-[ -z "$FLEET" ] || [ "$verb" = hosts ] || [ "$verb" = menuconfig ] || [ "$verb" = fleet ] || [ "$verb" = __complete ] || die "-C names a fleet, and goes with hosts, menuconfig and fleet"
+[ -z "$FLEET" ] || [ "$verb" = hosts ] || [ "$verb" = menuconfig ] || [ "$verb" = fleet ] || [ "$verb" = webconfig ] || [ "$verb" = __complete ] || die "-C names a fleet, and goes with hosts, menuconfig and webconfig"
 
 if [ "$verb" = config ]; then
 	config "$@"
@@ -3754,6 +3854,10 @@ if [ "$verb" = menuconfig ]; then
 fi
 if [ "$verb" = fleet ]; then
 	fleet_command "$@"
+	exit 0
+fi
+if [ "$verb" = webconfig ]; then
+	webconfig "$@"
 	exit 0
 fi
 

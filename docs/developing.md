@@ -83,6 +83,17 @@ does there what it does when the service serves it. Every command is one
 WebSocket to a control route (`web/src/lib/ctl.ts`), and what it shows is
 `status`, `metrics` and `interfaces` asked again every two seconds.
 
+The fleet's menus as a page, `pfw webconfig`, are a second page built from
+this same package: its routes are `src/webconfig/`, and it shares `src/lib`,
+the components and the stylesheet with the control page. `PFW_PAGE=webconfig`
+builds it (`npm run build:webconfig`, into `build-webconfig/`). A Node server
+(`webconfig/server.mjs`) serves it and answers it at `/api`. The control page
+is served by a yeet service, which cannot write the fleet's files; Node can.
+To work on it, run `pfw webconfig DIR` on port 7778 with
+`PFW_WEBCONFIG_TOKEN=dev`, then `npm --prefix web run dev:webconfig` and open
+`/#dev`: the dev server passes `/api` on to it (`PFW_WEBCONFIG` names another
+address).
+
 One page can control several firewalls. It reads the routes of the machine
 that serves it from `/.well-known/yeet/manifest.json`, and takes each route
 named `/fw/NAME/ctl` as the firewall NAME beside its own `/ctl`
