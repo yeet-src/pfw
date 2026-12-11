@@ -66,7 +66,7 @@ VM_OBJECT := $(PFW_CORE_ABS)/bin/vm.bpf.o
 
 SOURCES := $(shell find src -type f \( -name '*.js' -o -name '*.jsx' \))
 
-all: dist/index.js dist/web/index.html dist/bin/vm.bpf.o dist/service.toml
+all: dist/index.js dist/web/index.html dist/webconfig/page/index.html dist/bin/vm.bpf.o dist/service.toml
 	$(call done,$(NAME))
 	$(call artifact,dist/index.js)
 	$(call artifact,dist/firewall.js)
@@ -134,6 +134,14 @@ web/node_modules/.package-lock.json: web/package-lock.json
 dist/web/index.html: $(WEB_SOURCES) web/node_modules/.package-lock.json
 	$(call step,web,dist/web,$(NPM) --prefix web run --silent build >/dev/null && rm -rf dist/web && mkdir -p dist && cp -R web/build dist/web)
 
+# The fleet's page: `pfw webconfig`'s server and the page it serves. The
+# page is built from web/, with the control page's lib and components, from
+# its own routes (web/src/webconfig). A yeet service serves the control page;
+# this one writes the fleet's files, so Node serves it, where the fleet's
+# repository is.
+dist/webconfig/page/index.html: $(WEB_SOURCES) webconfig/server.mjs web/node_modules/.package-lock.json
+	$(call step,webconfig,dist/webconfig,$(NPM) --prefix web run --silent build:webconfig >/dev/null && rm -rf dist/webconfig && mkdir -p dist/webconfig && cp webconfig/server.mjs dist/webconfig/ && cp -R web/build-webconfig dist/webconfig/page)
+
 SCRIPTS := bin/pfw install.sh assets/embed.sh contrib/check.sh test/e2e.sh test/cli.sh test/scratch.sh
 
 test: node_modules/pfw-core
@@ -180,6 +188,7 @@ install: all
 	$(call step,install,$(BINDIR)/pfw,$(AS_OWNER) install -D -m 0755 bin/pfw $(BINDIR)/pfw)
 	$(call step,install,$(SHAREDIR),$(AS_OWNER) install -D -m 0644 -t $(SHAREDIR) $(BUNDLES) && $(AS_OWNER) install -D -m 0644 dist/bin/vm.bpf.o $(SHAREDIR)/bin/vm.bpf.o && $(AS_OWNER) install -D -m 0644 dist/service.toml $(SHAREDIR)/service.toml && $(AS_OWNER) rm -rf $(SHAREDIR)/web && $(AS_OWNER) cp -R dist/web $(SHAREDIR)/web)
 	$(call step,install,$(SHAREDIR)/ops,$(AS_OWNER) rm -rf $(SHAREDIR)/ops && $(AS_OWNER) cp -R contrib/ops $(SHAREDIR)/ops)
+	$(call step,install,$(SHAREDIR)/webconfig,$(AS_OWNER) rm -rf $(SHAREDIR)/webconfig && $(AS_OWNER) cp -R dist/webconfig $(SHAREDIR)/webconfig)
 	$(call step,install,completions,$(AS_OWNER) install -D -m 0644 completions/pfw.bash $(DESTDIR)$(PREFIX)/$(BASH_COMPLETION) && $(AS_OWNER) install -D -m 0644 completions/_pfw $(DESTDIR)$(PREFIX)/$(ZSH_COMPLETION))
 
 uninstall:
@@ -203,6 +212,7 @@ pkg: all
 		&& cp dist/bin/vm.bpf.o $(STAGE)/share/$(NAME)/bin/ && cp dist/service.toml $(STAGE)/share/$(NAME)/ \
 		&& cp -R dist/web $(STAGE)/share/$(NAME)/web \
 		&& cp -R contrib/ops $(STAGE)/share/$(NAME)/ops \
+		&& cp -R dist/webconfig $(STAGE)/share/$(NAME)/webconfig \
 		&& install -m 0755 bin/pfw $(STAGE)/bin/pfw \
 		&& install -D -m 0644 completions/pfw.bash $(STAGE)/$(BASH_COMPLETION) \
 		&& install -D -m 0644 completions/_pfw $(STAGE)/$(ZSH_COMPLETION) \
@@ -214,7 +224,7 @@ clean:
 	$(call status,clean,node_modules)
 	$(call status,clean,dist)
 	$(call status,clean,pkg)
-	$(Q)rm -rf node_modules dist pkg web/build web/.svelte-kit
+	$(Q)rm -rf node_modules dist pkg web/build web/.svelte-kit web/build-webconfig web/.svelte-kit-webconfig
 
 distclean: clean
 	$(call status,clean,.deps)

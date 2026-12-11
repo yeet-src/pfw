@@ -9,7 +9,9 @@
 	},
 	"scripts": {
 		"dev": "vite dev",
+		"dev:webconfig": "PFW_PAGE=webconfig vite dev",
 		"build": "vite build",
+		"build:webconfig": "PFW_PAGE=webconfig vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

@@ -300,6 +300,52 @@ guide for an agent adding rules. It is a git repository with nothing
 committed. Its `mon/` runs Prometheus and Grafana for the fleet with
 `make mon`, scraping each machine over SSH.
 
+### `pfw menuconfig --web [--listen ADDRESS[:PORT]] [DIR]`, `pfw webconfig [DIR] [--listen ADDRESS[:PORT]]`
+
+The menus of `pfw menuconfig`, as a page in a browser: the two commands are
+the same, and the **Web** row of the menus leaves them for it. It starts a small
+server on this machine, prints the address to open, and runs until Ctrl-C.
+With no `DIR` it works in the fleet the current directory is in. It needs
+Node, and for a plan or a deploy, Ansible. In a checkout the page has to
+be built first: `make`, or
+`npm --prefix web ci && npm --prefix web run build:webconfig`.
+
+The page is the fleet's files: what the firewalls should run. It is not
+the control page, which shows the firewalls as they run and changes them.
+A machine's pfw serves that one, and this page's Control page tab says
+which.
+
+This page reads each firewall and does not change one. Its server asks
+every machine for `pfw --json status` over SSH, as a deploy logs in, held
+to the fleet's `known_hosts`. So Machines says of each machine whether it
+runs what its files say, and each difference can be kept, written into its
+group's file, or put back with a deploy.
+
+| tab | what it does |
+|---|---|
+| Machines | add one, add any of the tailnet's or of AWS's running instances from a list of them, tag, untag, remove; and whether each runs what its files say |
+| Groups | for each group or tag: enforce or rehearse, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census |
+| Remotes | the other repositories of policies, and the commit each is pinned to |
+| GitHub | the repository; how the workflows reach the machines: a runner of GitHub's that joins your tailnet for the job, a runner of yours, or SSH from the internet; the deploy key as a secret; and the environment production |
+| Control page | the machine of the fleet that serves the control page, how to open it, and immutable mode |
+| Commit and deploy | what is not committed, as a diff; commit it; the yeet key a deploy sets up a machine that has no pfw with; the plan and the deploy, with Ansible: each machine and what changed on it or why it failed, read from what Ansible prints, which is a click away |
+
+It writes the fleet's files as the menus do, through `pfw fleet` and
+`pfw hosts`, so `git diff` shows what the page did and the two can be used
+on the same fleet.
+
+The lists of machines come from the `tailscale` and `aws` commands on the
+machine that serves the page, with the access they have there. What the
+GitHub tab does on GitHub it does with the `gh` command there, as the
+account `gh` is logged in to, which the tab names before anything is sent.
+
+**Whoever opens the page can deploy to every machine.** It listens on
+`127.0.0.1:7778` unless `--listen` names another address, and the address
+it prints ends in a token that every request has to carry. Open it over
+SSH (`ssh -L 7778:127.0.0.1:7778 HOST`), or give `--listen` an address
+only you reach, such as the machine's Tailscale one. It is served over
+HTTP: on a network you do not trust, the token can be read on the way.
+
 ### `pfw fleet plan [--limit HOSTS] [--adopt]`, `pfw fleet deploy`, `pfw fleet status`, `pfw fleet rollback --limit HOST`, `pfw fleet check`, `pfw fleet mon [up|logs|down]`
 
 What is done to a fleet's machines. `plan` shows what a deploy would
@@ -345,7 +391,7 @@ fields with tabs between; `group` and `remotes` take theirs on stdin in the
 same lines; the head of that part of `bin/pfw` lists them. A group is
 written whole: what stdin does not say of it is left out of its file.
 
-### `pfw menuconfig [-T] [DIR]`
+### `pfw menuconfig [-T | --web] [DIR]`
 
 Sets a fleet up from menus, making it first when `DIR` is not there. With
 no `DIR` it works in the fleet the current directory is in.

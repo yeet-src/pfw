@@ -1,0 +1,7 @@
+/* This page's stylesheet: the one both pages share, from the files of this
+   page only. The fleet's page (`pfw webconfig`) is built from this package
+   too, and its classes are not this page's to carry. */
+@import './layout.css';
+@source not "../webconfig";
+@source not "../lib/webconfig";
+@source not "../lib/components/webconfig";
