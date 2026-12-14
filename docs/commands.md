@@ -295,10 +295,11 @@ anything. [A fleet](fleet.md) walks through them; the repository's own
 ### `pfw new DIR`
 
 Makes the repository at `DIR`, which must be empty or not there yet: an
-example group and policy, the Ansible playbooks, the GitHub workflows and a
-guide for an agent adding rules. It is a git repository with nothing
-committed. Its `mon/` runs Prometheus and Grafana for the fleet with
-`make mon`, scraping each machine over SSH.
+example group and policy, the GitHub workflows and a guide for an agent
+adding rules, with the fleet's ID and the version of this pfw in its
+`all.yml`. It is a git repository with nothing committed. The playbooks a
+deploy runs are this pfw's own, and the fleet holds no copy of them;
+`pfw fleet mon` runs Prometheus and Grafana for it.
 
 ### `pfw menuconfig --web [--listen ADDRESS[:PORT]] [DIR]`, `pfw webconfig [DIR] [--listen ADDRESS[:PORT]]`
 
