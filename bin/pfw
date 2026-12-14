@@ -777,7 +777,12 @@ fleet_copies() { for each in $TOOLING; do [ ! -e "$fleet/$each" ] || printf '%s\
 fleet_version_check() {
 	wanted=$(fleet_version)
 	mine=$(version)
-	[ -n "$wanted" ] || die "this fleet does not say which pfw it is kept with: pfw fleet version ${mine} says this one, and pfw fleet migrate moves an older fleet over"
+	if [ -z "$wanted" ]; then
+		if [ "$mine" = dev ]; then
+			die "this fleet does not say which pfw it is kept with: pfw fleet version vX.Y.Z names a release, and pfw fleet migrate vX.Y.Z moves an older fleet over"
+		fi
+		die "this fleet does not say which pfw it is kept with: pfw fleet version ${mine} says this one, and pfw fleet migrate moves an older fleet over"
+	fi
 	[ "$mine" != dev ] || return 0
 	[ "$wanted" = "$mine" ] || die "this fleet is kept with pfw $wanted, and this is pfw $mine: deploy with that one, or move the fleet with pfw fleet version $mine and commit it"
 }
@@ -870,6 +875,15 @@ fleet_migrate() {
 	done
 	[ -n "$to" ] || to=$(version)
 	[ "$to" != dev ] || die "this pfw runs from its source tree and has no version: say which the fleet is kept with, as pfw fleet migrate v0.8.1"
+	# A name that is no part of the copy is a typo, and would leave nothing:
+	# refused before anything is taken out.
+	migrate_copy=" $(fleet_copies | tr '\n' ' ' | sed 's/ $//')"
+	for each in $keep; do
+		case "$migrate_copy " in
+		*" $each "*) ;;
+		*) die "--keep $each: the fleet holds no $each to leave. Its copy is:$migrate_copy" ;;
+		esac
+	done
 	template=$(fleet_template) || die "pfw's playbooks are not beside it: run the installer again"
 	gone='' left=''
 	for each in $(fleet_copies); do
@@ -1510,6 +1524,10 @@ doctor() {
 	if fleet=$(fleet_dir 2>/dev/null); then
 		section 'the fleet here'
 		good 'fleet' "$fleet"
+		doctor_kept_with=$(fleet_version)
+		if [ -n "$doctor_kept_with" ]; then good 'kept with' "pfw $doctor_kept_with"; else warned 'kept with' 'no pfw_version: a plan or a deploy is refused' 'pfw fleet migrate'; fi
+		doctor_copy=$(fleet_copies | tr '\n' ' ' | sed 's/ $//')
+		[ -z "$doctor_copy" ] || warned 'own copy' "$doctor_copy" "used before pfw's own; pfw fleet migrate takes it out"
 		tools=$(fleet_tools)
 		while IFS=$TAB read -r kind named state what fix; do
 			[ "$kind" = tool ] || continue

@@ -393,6 +393,8 @@ for each in playbooks roles library module_utils ansible.cfg; do cp -R "$here/co
 printf '# changed here\n' >>"$old/roles/pfw/defaults/main.yml"
 has 'fleet show names what an older fleet holds a copy of' "$(pfw -C "$old" fleet show | grep '^copies')" 'playbooks roles library module_utils ansible.cfg'
 cp -R "$old" "$root/oldfleet2"
+refuses 'fleet migrate --keep refuses a name it holds no copy of' 'holds no role to leave' pfw -C "$old" fleet migrate v1.2.3 --keep role
+has 'and takes nothing out for it' "$(ls "$old")" 'playbooks'
 migrated=$(pfw -C "$old" fleet migrate v1.2.3 2>&1)
 has 'fleet migrate takes the copy out' "$migrated" 'taken out'
 lacks 'the playbooks are gone' "$(ls "$old")" 'playbooks'
