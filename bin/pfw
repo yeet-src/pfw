@@ -1028,7 +1028,7 @@ owner() {
 		if [ -n "$held" ] && [ "$held" != "$id" ] && [ -z "$take" ]; then
 			named=$(owner_field name)
 			from=$(owner_field origin)
-			die "this machine belongs to another fleet: ${named:-$held}${from:+ ($from)}, last deployed $(owner_field at) by $(owner_field by). To take it over, deploy with -e pfw_adopt=true"
+			die "this machine belongs to another fleet: ${named:-$held}${from:+ ($from)}, last deployed $(owner_field at) by $(owner_field by). To take it over: pfw fleet deploy --adopt, or the page's Take over box (Ansible: -e pfw_adopt=true)"
 		fi
 		if [ -n "$dry" ]; then
 			[ "$held" = "$id" ] || say "$(warn '▲') $(label 'would claim this machine for') $(strong "${name:-$id}")$([ -z "$held" ] || printf ', %s' "$(note "taking it from $(owner_field name)")")"

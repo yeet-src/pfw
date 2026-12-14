@@ -57,9 +57,15 @@ pfw_ops_root: "{{ playbook_dir | dirname }}"
 pfw_adopt: false
 
 # What marks a machine as this fleet's: `pfw owner claim`, on the machine.
+# The fleet's name, as a machine's mark says it: its repository's, where it
+# has one, so it reads the same deployed from a runner's checkout or from a
+# directory of any name; else the directory's.
+pfw_owner_name: >-
+  {{ (pfw_deployer.stdout_lines[0] | default('', true) | regex_replace('/+$', '') | regex_replace('[.]git$', '') | regex_replace('^.*[/:]', ''))
+     or (pfw_ops_root | realpath | basename) }}
 pfw_owner_claim: >-
   {{ ['pfw', '--no-color', 'owner', 'claim', pfw_fleet_id,
-      '--name', pfw_fleet_name | default(pfw_ops_root | realpath | basename, true),
+      '--name', pfw_fleet_name | default(pfw_owner_name, true),
       '--origin', pfw_deployer.stdout_lines[0] | default('', true),
       '--commit', pfw_commit.stdout[:7],
       '--by', pfw_deployer.stdout_lines[1] | default('', true)]
