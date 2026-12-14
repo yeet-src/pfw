@@ -83,12 +83,23 @@
     msg: "{{ inventory_hostname }}: {{ ((pfw_logged_in.stderr_lines | default([])) + (pfw_logged_in.stdout_lines | default([])))[-3:] | join(' / ') | default('yeet did not log the machine in', true) }}"
   when: pfw_there.stdout == 'logged-out' and pfw_logged_in.rc != 0
 
+# A machine that has a pfw other than the one the fleet is kept with is
+# moved to it: the installer again, with that package, which restarts the
+# firewall onto it. One built from source is left as it is.
+- name: Ask which pfw the machine has
+  ansible.builtin.command: pfw --version
+  check_mode: false
+  changed_when: false
+  register: pfw_has
+  when: pfw_package | length > 0
+
 # A yeet before 0.26.0 will not add a listener to a service that is up, and
 # a fleet with a control page gives every machine one: the deploy would
 # change the firewall and then fail at the page. The installer leaves a yeet
 # that is there as it is, so a machine that still needs its listener is
 # stopped here, before anything changes, and told what to run. One that has
-# it already is deployed to as before.
+# it already is deployed to as before, unless this deploy moves it to
+# another pfw: that makes its service again, without the listener.
 - name: Ask which yeet the machine has, and whether it has its listener
   ansible.builtin.shell: |
     settings=$(pfw --no-color config)
@@ -104,22 +115,13 @@
 
 - name: Stop at a yeet too old to add the listener
   ansible.builtin.fail:
-    msg: "{{ inventory_hostname }} has yeet {{ pfw_yeet_has.stdout_lines[0] }}, which cannot give it the listener a control page needs: 0.26.0 or later can. Upgrade it on the machine (sudo apt-get update && sudo apt-get install yeet, or curl -fsSL https://yeet.cx | sh), then deploy again."
+    msg: "{{ inventory_hostname }} has yeet {{ pfw_yeet_has.stdout_lines[0] }}, which cannot give it the listener a control page needs{{ '' if pfw_yeet_has.stdout_lines[1] == 'none' else ' once this deploy moves it to pfw ' ~ pfw_version }}: 0.26.0 or later can. Upgrade it on the machine (sudo apt-get update && sudo apt-get install yeet, or curl -fsSL https://yeet.cx | sh), then deploy again."
   when: >-
     pfw_yeet_has is not skipped and pfw_yeet_has.rc == 0
     and pfw_yeet_has.stdout_lines | length == 2
-    and pfw_yeet_has.stdout_lines[1] == 'none'
     and pfw_yeet_has.stdout_lines[0] is version('0.26.0', '<')
-
-# A machine that has a pfw other than the one the fleet is kept with is
-# moved to it: the installer again, with that package, which restarts the
-# firewall onto it. One built from source is left as it is.
-- name: Ask which pfw the machine has
-  ansible.builtin.command: pfw --version
-  check_mode: false
-  changed_when: false
-  register: pfw_has
-  when: pfw_package | length > 0
+    and (pfw_yeet_has.stdout_lines[1] == 'none'
+         or (pfw_has is not skipped and (pfw_has.stdout.split() | last) not in [pfw_version, 'dev']))
 
 - name: Say that a deploy would move the machine to the fleet's pfw
   ansible.builtin.debug:
