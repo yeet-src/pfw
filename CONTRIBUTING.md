@@ -27,6 +27,19 @@ open it here.
 **A security problem** should not go in a public issue: use
 [Report a vulnerability](https://github.com/yeet-src/pfw/security/advisories/new).
 
+## The contributor license agreement
+
+Before a pull request from you can be merged, you sign the
+[Individual Contributor License Agreement](CLA.md), once. The CLA Assistant
+bot asks you to on your first pull request: reply with the sentence it
+gives, and your GitHub account is recorded as having signed.
+
+It grants yeet a license to use, sublicense and distribute your
+contribution, and keeps your own rights to it. If your employer has rights
+to what you write, your employer signs the
+[Corporate Contributor License Agreement](CLA-corporate.md) as well, which
+names the employees it covers.
+
 ## Changing pfw
 
 It builds and runs on Linux. On macOS, work inside a Linux VM.
