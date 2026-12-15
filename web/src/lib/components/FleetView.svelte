@@ -67,7 +67,7 @@
 					<Table.Row class="cursor-pointer" onclick={() => (fleet.chosen = firewall.name)}>
 						<Table.Cell>
 							<button type="button" class="flex items-center gap-2 text-left" onclick={() => (fleet.chosen = firewall.name)}>
-								<span class="size-2 rounded-full {status?.running && !firewall.unreachable ? 'bg-good' : status || firewall.unreachable ? 'bg-destructive' : 'bg-muted-foreground'}"></span>
+								<span class="size-2 rounded-full {status?.running && !firewall.unreachable && !status.waiting?.length ? 'bg-good' : status || firewall.unreachable ? 'bg-destructive' : 'bg-muted-foreground'}"></span>
 								<span class="font-mono font-medium">{firewall.name}</span>
 								<span class="text-muted-foreground inline-block min-w-[6.5rem] text-xs tabular-nums">
 									{firewall.unreachable ? 'unreachable' : status?.running ? `up ${duration(fleet.now - (status.started_at ?? fleet.now))}` : status ? 'down' : 'asking…'}
@@ -90,7 +90,10 @@
 									{#each status.interfaces as iface (iface.index)}
 										<Badge variant="secondary" class="font-mono">{iface.name}</Badge>
 									{:else}
-										<Badge variant="destructive">none</Badge>
+										{#if !status.waiting?.length}<Badge variant="destructive">none</Badge>{/if}
+									{/each}
+									{#each status.waiting ?? [] as iface (iface.name)}
+										<Badge variant="destructive" title={iface.reason}>{iface.name}: not protected</Badge>
 									{/each}
 								</span>
 							</Table.Cell>

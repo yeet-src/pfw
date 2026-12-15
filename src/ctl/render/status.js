@@ -30,6 +30,10 @@ function policyRows(p, report, now) {
   return report.policy ? rows : [row(p, "policy", p.warn("none by default: what no route claims passes")), ...rows];
 }
 
+// Interfaces it should be on and is not: what arrives there is not filtered.
+const waitingRows = (p, waiting = []) =>
+  waiting.map(({ name, reason }) => row(p, "waiting", `${p.name(name)} ${p.bad("is not protected")}${p.note(`, trying again: ${reason}`)}`));
+
 // A blocking verdict stands out once it has happened.
 const tally = (p, label, n) => `${p.label(label)} ${Number(n) > 0 ? p.warn(count(n)) : p.value(count(n))}`;
 
@@ -76,8 +80,9 @@ function rulesRow(p, report) {
 }
 
 export function status(report, p, now = Date.now()) {
+  const isWhole = !report.waiting?.length;
   const state = report.running
-    ? `${p.ok("●")} ${p.strong("pfw")}  ${p.ok("up")} ${p.value(duration(now - report.started_at))}`
+    ? `${isWhole ? p.ok("●") : p.bad("●")} ${p.strong("pfw")}  ${p.ok("up")} ${p.value(duration(now - report.started_at))}`
     : `${p.bad("●")} ${p.strong("pfw")}  ${p.bad("down")}`;
   const interfaces = report.interfaces.length > 0
     ? report.interfaces.map((i) => p.name(i.name)).join(p.note(", "))
@@ -88,6 +93,7 @@ export function status(report, p, now = Date.now()) {
   return [
     `${state}   ${p.label("on")} ${interfaces}${dryRun}`,
     ...policyRows(p, report, now),
+    ...waitingRows(p, report.waiting),
     trialRow(p, report, now),
     knobsRow(p, report.policies),
     packetsRow(p, report),

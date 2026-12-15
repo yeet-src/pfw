@@ -15,6 +15,16 @@ export async function listInterfaces() {
   }));
 }
 
+// The ones of `names` the host has, and the names it has no interface for.
+export async function findInterfaces(names) {
+  const known = await listInterfaces();
+  const found = names.map((name) => known.find((i) => i.name === name));
+  return {
+    found: found.filter(Boolean).map(({ name, index }) => ({ name, index })),
+    missing: names.filter((_, at) => !found[at]),
+  };
+}
+
 // Each wanted entry is an interface name or a bare ifindex.
 export async function resolveInterfaces(wanted) {
   const known = await listInterfaces();

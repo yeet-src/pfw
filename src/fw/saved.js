@@ -34,7 +34,8 @@ export class SavedState {
   moduleOf(firewall) {
     const { rules, shadow, knobs } = firewall.settled;
     return `export default ${JSON.stringify({
-      interfaces: firewall.interfaces.map((i) => i.name),
+      // The ones it waits for too: a restart tries them again.
+      interfaces: firewall.wanted.map((i) => i.name),
       ...keptRules(rules),
       previous: firewall.previous && !firewall.previous.empty ? keptRules(firewall.previous) : null,
       knobs,
@@ -94,7 +95,7 @@ export class SavedState {
 
     return all.filter(([, policy]) => policy).flatMap(([at, { name, source }]) => {
       try {
-        return [[parsePlace(at, firewall.interfaces), new Policy(name, source)]];
+        return [[parsePlace(at, firewall.wanted), new Policy(name, source)]];
       } catch (error) {
         say(`pfw: saved policy ${name} was not restored: ${error?.message ?? error}`);
         return [];

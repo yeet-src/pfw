@@ -1346,6 +1346,16 @@ query() {
 	ASK
 }
 
+# What to do about an interface the kernel will not take pfw on. AWS's driver,
+# ena, has limits that its own defaults break.
+refusal_fix() {
+	[ -e "/sys/class/net/$1" ] || { printf 'pfw attaches once there is one; pfw detach %s stops waiting for it' "$1"; return; }
+	case $(readlink -f "/sys/class/net/$1/device/driver" 2>/dev/null) in
+	*/ena) printf 'AWS needs an MTU of 3498 or less and half the queues free: https://pfw.sh/docs/concepts/interfaces/#on-aws' ;;
+	*) printf "sudo dmesg may say more. pfw tries again by itself; pfw attach %s tries now" "$1" ;;
+	esac
+}
+
 is_local() {
 	case $PFW_URL in *://127.0.0.1[:/]* | *://localhost[:/]* | *://\[::1\]*) return 0 ;; esac
 	return 1
@@ -1465,8 +1475,14 @@ doctor() {
 	if [ -n "$answers" ]; then
 		reply=${seen#*"
 "}
+		unprotected=$(printf '%s\n' "$reply" | sed -n 's/^  waiting  \([^ ]*\) is not protected, trying again: \(.*\)$/\1 \2/p')
+		[ -z "$unprotected" ] || while read -r iface why; do
+			failed 'interface' "$iface is not protected: $why" "$(refusal_fix "$iface")"
+		done <<-WAITING
+			$unprotected
+		WAITING
 		case $reply in
-		*'no interface'*) warned 'interfaces' 'attached to none: nothing is filtered' 'pfw attach lists them; pfw attach IFACE takes one' ;;
+		*'no interface'*) [ -n "$unprotected" ] || warned 'interfaces' 'attached to none: nothing is filtered' 'pfw attach lists them; pfw attach IFACE takes one' ;;
 		*) good 'interfaces' "$(printf '%s\n' "$reply" | sed -n '1s/.*   on //p' | sed 's/   shadow.*//')" ;;
 		esac
 		case $reply in
