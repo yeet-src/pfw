@@ -131,7 +131,7 @@ function read(shown) {
 				break;
 			case 'remote': fleet.remotes.push({ name: f[0], url: f[1], ref: f[2] === '-' ? '' : (f[2] ?? '') }); break;
 			case 'group': {
-				const made = { name: f[0], kind: f[1], file: f[2] === 'yes', shadow: '', trial: '', interfaces: '', default: '', census: false, first: [], routes: [], knobs: [], urls: [], commands: [] };
+				const made = { name: f[0], kind: f[1], file: f[2] === 'yes', shadow: '', trial: '', interfaces: '', fit: '', default: '', census: false, first: [], routes: [], knobs: [], urls: [], commands: [] };
 				groups.set(f[0], made);
 				fleet.groups.push(made);
 				break;
@@ -167,6 +167,7 @@ function lines(settings) {
 	if (settings.shadow === 'true' || settings.shadow === 'false') put('set', 'shadow', settings.shadow);
 	if (settings.trial) put('set', 'trial', word(settings.trial, 'the trial'));
 	if (settings.interfaces) put('set', 'interfaces', word(settings.interfaces, 'the interfaces'));
+	if (settings.fit === 'true' || settings.fit === 'false') put('set', 'fit', settings.fit);
 	if (settings.default) put('set', 'default', word(settings.default, 'the default policy'));
 	if (settings.census) put('set', 'census', 'true');
 	for (const policy of settings.first ?? []) put('first', word(policy, 'a policy run first'));

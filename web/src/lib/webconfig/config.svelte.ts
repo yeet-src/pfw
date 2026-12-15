@@ -18,6 +18,8 @@ export type Group = {
 	interfaces: string;
 	default: string;
 	census: boolean;
+	/** Whether a deploy may change the interfaces' MTU and queues: `true`, `false`, or as every machine. */
+	fit: string;
 	first: string[];
 	routes: Route[];
 	knobs: KnobValue[];

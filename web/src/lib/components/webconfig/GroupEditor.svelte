@@ -122,6 +122,13 @@
 				<p class="text-muted-foreground text-xs">The policy of every packet no route claims. Empty for none.</p>
 			</div>
 			<label class="flex items-start gap-2 text-sm sm:col-span-2">
+				<input type="checkbox" class="mt-1" bind:checked={() => (d.fit || all?.fit) === 'true', (on) => (d.fit = String(on))} />
+				<span>
+					<span class="font-medium">Change the interfaces' MTU and queues where pfw needs it</span>
+					<span class="text-muted-foreground block text-xs">AWS machines need this: their network driver refuses pfw otherwise. It is set at every boot too. Large transfers inside AWS get less efficient, and the network can drop for a moment during the deploy. A plan says what it would change.</span>
+				</span>
+			</label>
+			<label class="flex items-start gap-2 text-sm sm:col-span-2">
 				<input type="checkbox" class="mt-1" bind:checked={d.census} />
 				<span>
 					<span class="font-medium">Census</span>

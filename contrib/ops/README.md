@@ -113,6 +113,22 @@ A check that fails rolls the trial back and stops the deploy before the
 next machine. A machine that cannot be reached is not confirmed either, and
 its firewall undoes the change by itself when the trial runs out.
 
+## Machines on AWS
+
+AWS's network driver refuses pfw with the MTU and the queues AWS sets. A
+group's file lets the deploy change them, now and at every boot:
+
+```yaml
+pfw_interfaces: [ens5]
+pfw_fit_interfaces: true       # MTU 3498 or less, and half the queues
+```
+
+A plan says what it would change. Where the interface already fits, or has
+another driver, nothing is changed. It is off unless it is said: a lower MTU
+makes large transfers inside AWS less efficient, fewer queues means fewer
+cores receive packets, and the network can drop for a moment as they are set.
+`pfw fit --undo IFACE`, on the machine, goes back at its next boot.
+
 ## The census
 
 A group's machines can count which attacks arrive that no policy in place

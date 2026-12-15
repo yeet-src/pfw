@@ -466,6 +466,78 @@ else
 fi
 
 printf '\n'
+# The setting that lets a deploy change an interface, through both menus.
+fleet_of=$root/fits
+pfw new "$fleet_of" >/dev/null 2>&1
+fits=$fleet_of/inventory/group_vars/edge.yml
+printf 'set\tinterfaces\tens5\nset\tfit\ttrue\n' | (cd "$fleet_of" && pfw fleet group edge) >/dev/null
+has 'the page turns fitting on' "$(cat "$fits")" 'pfw_fit_interfaces: true'
+has 'and reads it back' "$(cd "$fleet_of" && pfw fleet show | tr '\t' ' ')" 'set edge fit true'
+printf '2\n1\nf\nb\nb\nq\n' | pfw menuconfig -T "$fleet_of" >/dev/null 2>&1 || true
+has 'the menus turn it off' "$(cat "$fits")" 'pfw_fit_interfaces: false'
+
+# ---- fit --------------------------------------------------------------------
+# An AWS machine's interface, made of files, and the commands that change it
+# replaced by ones that write down what they were asked.
+
+nic=$root/nic
+mkdir -p "$nic/sys/ens5/device" "$nic/sys/eth0/device" "$nic/units/multi-user.target.wants" "$nic/drivers/ena" "$nic/drivers/virtio_net" "$nic/bin"
+ln -s "$nic/drivers/ena" "$nic/sys/ens5/device/driver"
+ln -s "$nic/drivers/virtio_net" "$nic/sys/eth0/device/driver"
+aws_default() { echo 9001 >"$nic/sys/ens5/mtu" && echo 2 >"$nic/queues" && : >"$nic/asked"; }
+echo 1500 >"$nic/sys/eth0/mtu"
+echo 2 >"$nic/most"
+cat >"$nic/bin/ethtool" <<FAKE
+#!/bin/sh
+if [ "\$1" = -l ]; then
+	printf 'Pre-set maximums:\nRX:\t\tn/a\nCombined:\t%s\nCurrent hardware settings:\nCombined:\t%s\n' "\$(cat "$nic/most")" "\$(cat "$nic/queues")"
+else echo "ethtool \$*" >>"$nic/asked"; echo "\$4" >"$nic/queues"; fi
+FAKE
+cat >"$nic/bin/ip" <<FAKE
+#!/bin/sh
+echo "ip \$*" >>"$nic/asked"
+echo "\$5" >"$nic/sys/\$3/mtu"
+FAKE
+cat >"$nic/bin/systemctl" <<FAKE
+#!/bin/sh
+echo "systemctl \$*" >>"$nic/asked"
+case \$1 in
+enable) ln -sf "$nic/units/pfw-fit@.service" "$nic/units/multi-user.target.wants/\$3" ;;
+disable) rm -f "$nic/units/multi-user.target.wants/\$3" ;;
+esac
+FAKE
+printf '#!/bin/sh\nexec "$@"\n' >"$nic/bin/sudo"
+chmod +x "$nic/bin/"*
+on_aws() { PATH=$nic/bin:$PATH PFW_SYSFS=$nic/sys PFW_UNITS=$nic/units "$@"; }
+
+aws_default
+has 'fit --check says what would change' "$(on_aws pfw fit --check ens5 | flat)" 'ens5: MTU 9001 to 3498, queues 2 to 1 ens5: set again at every boot'
+if [ -s "$nic/asked" ]; then fail 'and changes nothing' "$(cat "$nic/asked")"; else pass 'and changes nothing'; fi
+has 'an interface with no limits needs nothing' "$(on_aws pfw fit eth0)" 'needs nothing set'
+has 'fit says what it changed' "$(on_aws pfw fit ens5 | flat)" 'MTU 9001 to 3498, queues 2 to 1'
+asked=$(flat <"$nic/asked")
+has 'it sets the MTU' "$asked" 'ip link set ens5 mtu 3498'
+has 'and the queues' "$asked" 'ethtool -L ens5 combined 1'
+has 'and has systemd do it at every boot' "$asked" 'systemctl enable --quiet pfw-fit@ens5.service'
+has 'before yeet, which starts pfw' "$(cat "$nic/units/pfw-fit@.service")" 'Before=yeetd.service'
+has 'with this pfw' "$(cat "$nic/units/pfw-fit@.service")" "$here/bin/pfw fit --now %i"
+: >"$nic/asked"
+has 'fit again has nothing to say' "x$(on_aws env PFW_DEPLOY=1 "$here/bin/pfw" fit ens5)x" 'xx'
+has 'nor has --check' "x$(on_aws pfw fit --check ens5)x" 'xx'
+if [ -s "$nic/asked" ]; then fail 'and nothing is set twice' "$(cat "$nic/asked")"; else pass 'and nothing is set twice'; fi
+aws_default
+echo 8 >"$nic/most" && echo 8 >"$nic/queues"
+on_aws pfw fit --now ens5 >/dev/null
+has 'at a boot the queues are counted again' "$(flat <"$nic/asked")" 'combined 4'
+on_aws pfw fit --undo ens5 >/dev/null
+if [ -e "$nic/units/multi-user.target.wants/pfw-fit@ens5.service" ]; then fail 'undo leaves the next boot alone'; else pass 'undo leaves the next boot alone'; fi
+refuses 'undo of what was not done' 'set nothing on ens5' on_aws pfw fit --undo ens5
+aws_default
+echo 1 >"$nic/most" && echo 1 >"$nic/queues"
+refuses 'a card with one queue cannot be fit' 'has one queue' on_aws pfw fit ens5
+if [ -s "$nic/asked" ]; then fail 'and is left as it was' "$(cat "$nic/asked")"; else pass 'and is left as it was'; fi
+refuses 'fit of no such interface' 'no such interface: eth9' on_aws pfw fit eth9
+
 [ "$failures" -eq 0 ] || {
 	printf '%s failed\n' "$failures"
 	exit 1
