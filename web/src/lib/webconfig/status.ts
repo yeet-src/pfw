@@ -7,6 +7,8 @@ export type PolicyInPlace = { name: string; place: string; at: string; knobs: Kn
 export type Status = {
 	running: boolean;
 	interfaces: { name: string; index: number }[];
+	/** The ones it should be on and is not, and why. An older pfw says nothing of them. */
+	waiting?: { name: string; index: number | null; reason: string }[];
 	policies: PolicyInPlace[];
 	shadow: boolean;
 	/** The fleet the machine is marked as belonging to, where one has deployed to it. */

@@ -71,6 +71,10 @@ export function document(status, stats) {
         help: "The interfaces the firewall is attached to.",
         value: status.interfaces.map((i) => [{ interface: i.name, ifindex: String(i.index) }, 1]),
       }),
+      interface_waiting: status.waiting?.length ? gauge({
+        help: "1 for each interface the firewall should be on and is not: what arrives there is not filtered.",
+        value: status.waiting.map((i) => [{ interface: i.name }, 1]),
+      }) : null,
       shadow: gauge({ help: "1 while enforcement is a dry run.", value: stats.shadow }),
       trial_pending: gauge({ help: "1 while a change waits to be confirmed, and is undone if it is not.", value: Boolean(status.on_trial) }),
       policy: {

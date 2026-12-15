@@ -72,7 +72,7 @@ async function onTrial(firewall, rest, change, notice) {
 // The place a header names, or null when it names none.
 function placeOf(firewall, rest) {
   const at = atOf(rest);
-  return at === null ? null : parsePlace(at, firewall.interfaces);
+  return at === null ? null : parsePlace(at, firewall.wanted);
 }
 
 // Where a policy went, for the notice: nothing for the default.
@@ -218,10 +218,12 @@ export const commands = {
   async detach(firewall, { rest }) {
     const dropped = named(rest);
     const held = firewall.interfaces;
-    const missing = dropped.filter((d) => !held.some((h) => h.name === d || String(h.index) === d));
+    const isDropped = (i) => dropped.includes(i.name) || dropped.includes(String(i.index));
+    // One it waits for can be let go of as well: it is no longer tried.
+    const missing = dropped.filter((d) => !firewall.wanted.some((h) => h.name === d || String(h.index) === d));
     if (missing.length > 0) throw new Error(`Not attached to ${missing.join(", ")}`);
 
-    await firewall.attach(held.filter((h) => !dropped.includes(h.name) && !dropped.includes(String(h.index))));
+    await firewall.attach(held.filter((h) => !isDropped(h)), firewall.waiting.interfaces.filter((w) => !isDropped(w)));
     return statusOf(firewall, `detached from ${dropped.join(", ")}`);
   },
 

@@ -18,7 +18,7 @@
 		if (firewall.unreachable && !status) return { dot: 'bg-destructive', text: 'unreachable' };
 		if (!status) return { dot: 'bg-muted-foreground', text: 'asking…' };
 		if (!status.running) return { dot: 'bg-destructive', text: 'down' };
-		return { dot: 'bg-good', text: `up ${duration(fleet.now - (status.started_at ?? fleet.now))}` };
+		return { dot: status.waiting?.length ? 'bg-destructive' : 'bg-good', text: `up ${duration(fleet.now - (status.started_at ?? fleet.now))}` };
 	});
 
 	function shadow() {
@@ -61,6 +61,9 @@
 				<Badge variant="secondary" class="font-mono">{iface.name}</Badge>
 			{:else}
 				<Badge variant="destructive">no interface: nothing is filtered</Badge>
+			{/each}
+			{#each status.waiting ?? [] as iface (iface.name)}
+				<Badge variant="destructive" title={iface.reason}>{iface.name} is not protected</Badge>
 			{/each}
 		</div>
 

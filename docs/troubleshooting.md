@@ -82,6 +82,24 @@ pfw interfaces             # the other interfaces you could use
 
 Stop the other program, or attach pfw elsewhere.
 
+### `eth0 is not protected, trying again: …`
+
+pfw was attached to the interface before a restart, and could not attach to
+it after. `pfw status` shows it as `waiting`. What arrives there is not
+filtered. pfw keeps its policies, filters on its other interfaces, and tries
+again: within seconds at first, then at most five minutes apart.
+
+The rest of the line is the reason. Either the host has no interface of that
+name yet, or its network driver refused pfw. AWS's driver refuses an MTU above
+3498, or more than half of the card's queues in use: see
+<https://pfw.sh/docs/concepts/interfaces/#on-aws>.
+
+```sh
+pfw doctor             # what to do about it
+pfw attach eth0        # try now
+pfw detach eth0        # stop trying
+```
+
 ### `No such interface: eth9 (have lo, eth0, …)`
 
 The name is wrong. The message lists the real ones; `pfw interfaces` does

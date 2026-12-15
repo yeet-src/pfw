@@ -13,13 +13,16 @@ import { Rates } from "#/fw/rates.js";
 import { Ruleset } from "#/fw/ruleset.js";
 import { Scopes, scoped, scopedKnob } from "#/fw/scopes.js";
 import { Trial } from "#/fw/trial.js";
+import { MISSING, Waiting } from "#/fw/waiting.js";
 
 // The counters of `PfwVm.stats()` a report carries.
 const COUNTERS = ["seen", "passed", "dropped", "rsts", "bans", "faults"];
 
 export class Firewall {
   #vm;
+  #makeVm;
   #interfaces;
+  #waiting = new Waiting();
   #startedAt = null;
   #rules = Ruleset.EMPTY;
   // place spec -> when what is there was put there
@@ -39,20 +42,24 @@ export class Firewall {
   #trial = new Trial((before) => this.#lapse(before));
   #lapsedAt = null;
 
-  constructor({ interfaces, object, base, knobs, shadow = false, census = null }) {
+  // `missing` are names the host has no interface for yet. `makeVm` is the
+  // tests', which have no kernel.
+  constructor({ interfaces, missing = [], object, base, knobs, shadow = false, census = null, makeVm = (options) => new PfwVm(options) }) {
     if (census?.sources?.length) this.#census.set(census.sources, census.mark ?? null);
     this.#knobs = new Knobs(knobs);
     this.#shadow = Boolean(shadow);
     this.#object = object;
     this.#base = base;
+    this.#makeVm = makeVm;
     this.#interfaces = interfaces;
+    for (const name of missing) this.#waiting.add({ name, index: null }, MISSING);
     this.#vm = this.#vmOn(interfaces);
   }
 
   // No interfaces, no VM: a PfwVm always owns at least one hook.
   #vmOn(interfaces) {
     if (interfaces.length === 0) return null;
-    const vm = new PfwVm({ iface: interfaces.map((i) => i.index), object: this.#object, base: this.#base });
+    const vm = this.#makeVm({ iface: interfaces.map((i) => i.index), object: this.#object, base: this.#base });
     // The VM tells of a verdict only where the policy logged: see offenders.js.
     vm.onVerdict((event) => this.#offenders.note(event, { would: this.#shadow }));
     // Copies a tap policy sends, for the census: see census.js.
@@ -64,6 +71,16 @@ export class Firewall {
     return this.#interfaces;
   }
 
+  // Every interface it should be on, attached or not: what a restart comes
+  // back to, and what a route may name.
+  get wanted() {
+    return [...this.#interfaces, ...this.#waiting.interfaces];
+  }
+
+  get waiting() {
+    return this.#waiting;
+  }
+
   get rules() {
     return this.#rules;
   }
@@ -73,10 +90,83 @@ export class Firewall {
     return this.#rules.default;
   }
 
-  // Attached with no policy: everything passes until one is applied.
-  async start() {
-    await this.#startVm();
+  /* Attached with no policy: everything passes until one is applied.
+   *
+   * `patient` is for a firewall that has run before. An interface that will
+   * not be taken is then waited for, and the firewall comes up on the others,
+   * or on none: it answers and says so, where one that failed to start could
+   * say nothing. `retry` tries again.
+   */
+  async start({ patient = false } = {}) {
+    try {
+      await this.#startVm();
+    } catch (error) {
+      if (!patient) throw error;
+      await this.#startOnWhatIsTaken(error);
+    }
     this.#startedAt = Date.now();
+  }
+
+  /* They were refused together, with `error`. The first that is taken alone
+   * filters from then on, while the rest are tried beside it: each try loads
+   * the engine, which can take seconds. If every one but the last is taken,
+   * the last is the one refused, and is not tried again to learn it.
+   */
+  async #startOnWhatIsTaken(error) {
+    const asked = this.#interfaces;
+    const more = [];
+    let isOneRefused = false;
+    this.#interfaces = [];
+    this.#vm = null;
+
+    for (const iface of asked) {
+      if (iface === asked.at(-1) && !isOneRefused) this.#waiting.add(iface, error);
+      else if (this.#interfaces.length === 0) isOneRefused = !(await this.#startOn(iface)) || isOneRefused;
+      else if (await this.#isTaken(iface)) more.push(iface);
+      else isOneRefused = true;
+    }
+    if (more.length > 0) await this.attach([...this.#interfaces, ...more]);
+  }
+
+  async #startOn(iface) {
+    this.#vm = this.#vmOn([iface]);
+    try {
+      await this.#startVm();
+      this.#interfaces = [iface];
+      return true;
+    } catch (error) {
+      this.#vm = null;
+      this.#waiting.add(iface, error);
+      return false;
+    }
+  }
+
+  // Whether the kernel takes pfw on `iface`, found by trying it on a VM of
+  // its own: the one filtering elsewhere is not disturbed.
+  async #isTaken(iface) {
+    const vm = this.#vmOn([iface]);
+    try {
+      await vm.start();
+    } catch (error) {
+      this.#waiting.add(iface, error);
+      return false;
+    }
+    await vm.stop();
+    return true;
+  }
+
+  /* Tries the interfaces waited for, given the host's as they are now, and
+   * attaches to the ones that are taken. Returns those.
+   */
+  async retry(known) {
+    const taken = [];
+    for (const iface of this.#waiting.interfaces) {
+      iface.index = known.find(({ name }) => name === iface.name)?.index ?? null;
+      if (iface.index === null) this.#waiting.add(iface, MISSING);
+      else if (await this.#isTaken(iface)) taken.push(iface);
+    }
+    if (taken.length > 0) await this.attach([...this.#interfaces, ...taken]);
+    return taken;
   }
 
   // A VM starts out enforcing, whatever the one before it was doing, and
@@ -113,10 +203,17 @@ export class Firewall {
    * again. The hooks are released before the new ones are taken, since the
    * two sets may overlap, so flows, bans and counters start over. If the
    * new ones cannot be taken, it goes back to where it was.
+   *
+   * `waiting` are the interfaces it still waits for, of those it did.
    */
-  async attach(interfaces) {
-    const stranded = this.#rules.routes.find(({ route }) => route.iface && !interfaces.some((i) => i.index === route.iface.index));
+  async attach(asked, waiting = this.#waiting.interfaces) {
+    const interfaces = asked.map((iface) => this.#waiting.known(iface));
+    const still = waiting.filter((w) => !interfaces.some((i) => i.name === w.name));
+    const stranded = this.#rules.routes.find(({ route }) => route.iface && ![...interfaces, ...still].some((i) => i.name === route.iface.name));
     if (stranded) throw new Error(`The route ${stranded.route.label} is for ${stranded.route.iface.name}: clear it before detaching`);
+
+    const isSame = interfaces.length === this.#interfaces.length && interfaces.every((i) => this.#interfaces.includes(i));
+    if (isSame) return this.#waiting.keep((iface) => still.includes(iface));
 
     const was = this.#vm;
     await was?.stop();
@@ -125,6 +222,7 @@ export class Firewall {
       this.#vm = this.#vmOn(interfaces);
       await this.#startVm();
       this.#interfaces = interfaces;
+      this.#waiting.keep((iface) => still.includes(iface));
     } catch (error) {
       this.#vm = was;
       await this.#startVm();
@@ -146,6 +244,8 @@ export class Firewall {
    */
   async #put(place, value) {
     if (!this.#vm) return;
+    // A route for an interface still waited for goes in once it is attached.
+    if (place.route?.iface && !this.#interfaces.some((i) => i.name === place.route.iface.name)) return;
 
     if (place.kind === FIRST.kind) {
       const chain = value.map((policy) => this.#forVm(policy));
@@ -352,6 +452,7 @@ export class Firewall {
       running: this.#startedAt !== null,
       started_at: this.#startedAt,
       interfaces: this.#interfaces,
+      waiting: this.#waiting.report(),
       policy: policies.find((p) => p.place === DEFAULT.kind) ?? null,
       policies,
       on_trial: this.#trial.pending,

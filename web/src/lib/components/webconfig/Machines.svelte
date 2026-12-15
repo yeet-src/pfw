@@ -64,6 +64,17 @@
 					differs: []
 				};
 			}
+			const waiting = seen?.status?.waiting ?? [];
+			if (waiting.length) {
+				return {
+					machine,
+					is: 'attention',
+					label: 'not protected',
+					about: `pfw runs, and is not attached to ${waiting.map(({ name, reason }) => `${name} (${reason})`).join(', ')}. It keeps trying. pfw doctor, on the machine, says what to do.`,
+					tone: 'bg-destructive/15',
+					differs: []
+				};
+			}
 			if (seen?.status) {
 				const differs = differences(wanted(fleet, machine), seen.status);
 				return differs.length

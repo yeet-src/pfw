@@ -38,6 +38,8 @@ export type Status = {
 	immutable?: boolean;
 	started_at: number | null;
 	interfaces: { name: string; index: number }[];
+	// The ones it should be on and is not, from a pfw that waits for them.
+	waiting?: { name: string; index: number | null; reason: string }[];
 	policy: PolicyInPlace | null;
 	policies: PolicyInPlace[];
 	shadow: boolean;
