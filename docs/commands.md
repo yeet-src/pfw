@@ -522,6 +522,16 @@ address instead, which is also used for an instance with no public one.
 `--tag role=edge` takes only the instances with that tag. It asks the `aws`
 command, with the account and the region that is set up to use.
 
+Instances that share a name get the end of their id after it:
+`web-aaaa111`. One that is in the fleet is known by its id, also once its
+address changes. Each machine's file is given what its group cannot know:
+
+| | |
+|---|---|
+| `pfw_control_listen` | its private address. The public one is not on the machine, so pfw cannot listen there. The security group has to let the machine that serves the control page reach port 9477. |
+| `pfw_interfaces` | the interface its traffic arrives on, where the group says another. The machine is asked over SSH. |
+| `pfw_fit_interfaces` | `true`, where its driver refuses pfw with AWS's MTU and queues: see [`pfw fit`](#pfw-fit-iface). |
+
 Names narrow either import, and `hosts inventory`, to those machines. A
 name may be a pattern, in quotes so the shell leaves it alone:
 `pfw hosts import tailscale 'nginx-*' bastion`.

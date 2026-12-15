@@ -58,8 +58,16 @@
 		for (const each of addable) ticked[each.name] = to;
 	}
 
+	// What an import from AWS said: what it worked out for each machine.
+	let told = $state('');
 	async function add(names: string[]) {
-		const ok = await config.act(names.length === 1 ? `${names[0]} is in the fleet` : `${names.length} machines are in the fleet`, '/api/hosts/import', {
+		told = '';
+		const done = names.length === 1 ? `${names[0]} is in the fleet` : `${names.length} machines are in the fleet`;
+		const said = (answer: { said?: string }) => {
+			if (from === 'aws') told = answer.said ?? '';
+			return done;
+		};
+		const ok = await config.act(said, '/api/hosts/import', {
 			names,
 			from,
 			region: aws.region.trim(),
@@ -102,6 +110,9 @@
 		<Button class="ml-auto" size="sm" variant="ghost" disabled={listing} onclick={list}>{listing ? `Asking ${source}…` : 'Ask again'}</Button>
 		<Button size="sm" disabled={config.busy || chosen.length === 0} onclick={() => add(chosen)}>Add {chosen.length || ''} ticked</Button>
 	</div>
+	{#if told}
+		<pre class="bg-background overflow-auto rounded-md border px-3 py-2 font-mono text-xs whitespace-pre-wrap">{told}</pre>
+	{/if}
 	{#if refused}
 		<p class="text-destructive text-sm">{refused}</p>
 	{:else if found && found.length === 0}

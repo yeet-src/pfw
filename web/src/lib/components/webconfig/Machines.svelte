@@ -301,6 +301,12 @@
 														{/if}
 													</span>
 												{/if}
+												{#if machine.own.interfaces || machine.own.fit === 'true'}
+													<span class="text-muted-foreground">
+														its own:
+														{#if machine.own.interfaces}<span class="text-foreground font-mono">{machine.own.interfaces}</span>{/if}{#if machine.own.fit === 'true'}{machine.own.interfaces ? ', ' : ''}MTU and queues changed for pfw{/if}
+													</span>
+												{/if}
 												<form class="flex flex-wrap items-center gap-1" onsubmit={(event) => tag([machine.name], event)}>
 													<span class="text-muted-foreground">tags</span>
 													{#each machine.tags as name (name)}

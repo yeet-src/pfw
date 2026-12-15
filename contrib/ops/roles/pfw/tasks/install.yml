@@ -38,6 +38,37 @@
     msg: "{{ inventory_hostname }} {{ 'has no pfw' if pfw_there.stdout == 'none' else 'is not logged in to yeet' }}, and there is no key to set it up with: give the deploy YEET_API_KEY (the page asks for it under Commit and deploy), or run the installer on the machine: curl -fsSL {{ pfw_installer }} | sh"
   when: pfw_there.stdout != 'ready' and (lookup('env', 'YEET_API_KEY') | length == 0)
 
+# The installer needs git, to clone the policies, and fitting an interface
+# needs ethtool. A cloud's image may have neither.
+- name: Install what pfw needs of the system
+  ansible.builtin.shell: |
+    set -eu
+    PATH=$PATH:/usr/sbin:/sbin
+    want=''
+    {% if pfw_there.stdout == 'none' %}command -v git >/dev/null 2>&1 || want="$want git"
+    {% endif %}
+    {% if pfw_fit_interfaces | bool %}command -v ethtool >/dev/null 2>&1 || want="$want ethtool"
+    {% endif %}
+    [ -n "$want" ] || exit 0
+    as=''
+    [ "$(id -u)" -eq 0 ] || as='sudo -n'
+    if command -v apt-get >/dev/null 2>&1; then
+      $as apt-get update -qq
+      $as env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o DPkg::Lock::Timeout=120 $want
+    elif command -v dnf >/dev/null 2>&1; then $as dnf install -y -q $want
+    elif command -v yum >/dev/null 2>&1; then $as yum install -y -q $want
+    elif command -v zypper >/dev/null 2>&1; then $as zypper --non-interactive --quiet install $want
+    elif command -v pacman >/dev/null 2>&1; then $as pacman -Sy --noconfirm $want
+    elif command -v apk >/dev/null 2>&1; then $as apk add --quiet $want
+    else
+      echo "pfw needs$want on this machine, and there is no package manager here that the deploy knows: install them and deploy again" >&2
+      exit 1
+    fi >&2
+    echo "installed$want"
+  register: pfw_needs
+  changed_when: "'installed' in pfw_needs.stdout"
+  when: not ansible_check_mode and (pfw_there.stdout == 'none' or pfw_fit_interfaces | bool)
+
 - name: Install pfw
   ansible.builtin.shell: |
     set -o pipefail
