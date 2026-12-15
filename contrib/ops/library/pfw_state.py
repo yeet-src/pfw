@@ -137,25 +137,29 @@ def main():
     if unplaced:
         module.fail_json(msg="Knobs are set for a policy that is in no place: %s" % ", ".join(unplaced))
 
-    status = json.loads(run(["--json", "status"])[1])
+    def observed():
+        """The firewall's status, its state as `plan` compares it, and the revision of each policy in place."""
+        status = json.loads(run(["--json", "status"])[1])
+        # In place: "remote:path@revision". The revision says whether its source changed.
+        revisions = {}
+        current = dict(interfaces=[i["name"] for i in status["interfaces"]], shadow=bool(status["shadow"]), places={}, first=[], knobs={})
+        for entry in status["policies"]:
+            policy, _, revision = entry["name"].partition("@")
+            revisions[policy] = revision
+            if entry["place"] == "first":
+                current["first"].append(policy)
+            else:
+                current["places"][entry["at"]] = policy
+            held = {knob["name"]: str(knob["value"]) for knob in entry.get("knobs", []) if knob.get("set")}
+            if held:
+                current["knobs"][policy] = held
+        return status, current, revisions
+
+    status, current, revisions = observed()
     if not status.get("running"):
         module.fail_json(msg="The pfw service is not running on this host: pfw up")
     if status.get("on_trial"):
         module.fail_json(msg="A trial is already pending on this host: pfw confirm or pfw rollback first")
-
-    # In place: "remote:path@revision". The revision says whether its source changed.
-    revisions = {}
-    current = dict(interfaces=[i["name"] for i in status["interfaces"]], shadow=bool(status["shadow"]), places={}, first=[], knobs={})
-    for entry in status["policies"]:
-        policy, _, revision = entry["name"].partition("@")
-        revisions[policy] = revision
-        if entry["place"] == "first":
-            current["first"].append(policy)
-        else:
-            current["places"][entry["at"]] = policy
-        held = {knob["name"]: str(knob["value"]) for knob in entry.get("knobs", []) if knob.get("set")}
-        if held:
-            current["knobs"][policy] = held
 
     cache = run(["config", "get", "cache"])[1].strip()
 
@@ -191,7 +195,8 @@ def main():
         module.exit_json(**result)
 
     done = []
-    for command in commands:
+
+    def carry_out(command):
         rc, out = run(command, check=False)
         if rc != 0:
             # Half a change is not what was asked for: what was done goes back.
@@ -204,6 +209,15 @@ def main():
                 done=done,
             )
         done.append("pfw " + " ".join(command))
+
+    for command in commands:
+        carry_out(command)
+    # A policy keeps its knobs while it is in no place, where the status does
+    # not show them. One put back brings along what was set before.
+    for command in plan(observed()[1], wanted, set(), args["trial"])[0]:
+        if command[:2] in (["knob", "set"], ["knob", "unset"]):
+            carry_out(command)
+    result["commands"] = done
 
     result["trial"] = on_trial
     module.exit_json(**result)
