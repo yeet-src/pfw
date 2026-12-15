@@ -4,6 +4,10 @@
 
 - **A Linux machine**, with kernel 6.1 or newer. `uname -r` prints yours. pfw
   does not run on macOS or Windows, except inside a Linux virtual machine.
+- **Memory**: 1 GB with kernel 6.1, and 2 GB with a newer one. The kernel
+  checks pfw's engine as it loads, and newer kernels use more memory for it:
+  about 1 GB at its peak on Ubuntu 24.04 with kernel 7.0, where a machine
+  with 1 GB never finishes starting pfw.
 - **Administrator rights** on it (`sudo`). Attaching to a network interface
   is a privileged thing to do, and pfw installs under `/usr/local`.
 - **`git` and `curl`.** Most systems have both; if not, they are in your
