@@ -109,7 +109,7 @@ program already holds. Ends with the command to attach to the one traffic
 from the network arrives on, when pfw is not on it. `pfw ifaces` is the same,
 and so is `pfw attach` with nothing after it.
 
-### `pfw attach IFACE...` — saved
+### `pfw attach IFACE... [--fit]` — saved
 
 Attaches to these interfaces as well. Name them with spaces between, or
 commas: `pfw attach eth0 eth1`.
@@ -120,6 +120,29 @@ Lets go of these interfaces. Detaching the last leaves pfw running and
 filtering nothing.
 
 See [Interfaces](interfaces.md).
+
+### `pfw fit IFACE...`
+
+Changes an interface's MTU and queues where its driver refuses pfw with the
+ones it has, now and at every boot. AWS's driver (`ena`) is the one it knows:
+the MTU goes down to 3498, and half of the queues are left for XDP. Any other
+interface is left as it is. It attaches pfw too, if pfw was waiting for the
+interface.
+
+`pfw attach` asks to do this when it is needed, and does it without asking
+with `--fit`.
+
+A lower MTU makes large transfers inside AWS less efficient, and fewer queues
+means fewer CPU cores receive packets. The network can drop for a moment.
+
+| | |
+|---|---|
+| `--check` | say what would change, and change nothing |
+| `--now` | not at every boot |
+| `--undo` | stop setting them at boot: the interface's own come back at the next one |
+
+It needs `ethtool`, and systemd for the boots: a service named
+`pfw-fit@IFACE`, which runs before yeet starts pfw.
 
 ## Policy repositories
 

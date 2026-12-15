@@ -6,6 +6,11 @@ pfw_installer: https://pfw.sh/install.sh
 pfw_trial: 10m
 pfw_shadow: true
 pfw_default: ""
+
+# Whether a deploy may change the MTU and the queues of pfw_interfaces, where
+# their driver refuses pfw with the ones they have, as AWS's does. They are
+# then set at every boot too.
+pfw_fit_interfaces: false
 pfw_routes: []
 pfw_first: []
 pfw_knobs: {}

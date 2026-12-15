@@ -42,7 +42,11 @@
 #
 #   pfw interfaces             this machine's interfaces: which pfw is on, which to attach to
 #   pfw attach IFACE...        attach to these interfaces as well
+#                                 --fit sets what a network driver needs first (pfw fit)
 #   pfw detach IFACE...        let go of these interfaces
+#   pfw fit IFACE...           change the MTU and queues where the driver refuses pfw with them, as
+#                                 AWS's does, now and at every boot: --check only says what would
+#                                 change, --now leaves the boots out, --undo goes back
 #
 #   pfw remote add NAME URL [-r REF]   name a git repository of policies
 #                                         (`rules`, the public pfw-rules, is there to begin with)
@@ -254,7 +258,9 @@ help() {
 	say "$(label 'interfaces')"
 	row name 'pfw interfaces' 'this machine'\''s interfaces: which pfw is on, which to attach to'
 	row name 'pfw attach IFACE...' 'attach to these as well'
+	row name '  --fit' 'change the MTU and queues first, where the driver needs it, as on AWS'
 	row name 'pfw detach IFACE...' 'let go of these'
+	row name 'pfw fit IFACE...' 'change them alone, now and at every boot; --check, --now, --undo'
 	say
 	say "$(label 'remotes')"
 	row name 'pfw remote add NAME URL [-r REF]' 'name a git repository of policies'
@@ -344,7 +350,7 @@ find_yeet() {
 }
 # The commands that say what is wrong, or need no service, run without one.
 [ "${1:-}" = __complete ] || [ -n "$YEET" ] || YEET=$(find_yeet) || case ${1:-} in
-doctor | help | version | config | remote | uninstall | new | hosts | menuconfig | fleet | webconfig | owner | '') YEET='' ;;
+doctor | help | version | config | remote | uninstall | fit | new | hosts | menuconfig | fleet | webconfig | owner | '') YEET='' ;;
 *) die "no runnable yeet on PATH: pfw doctor says what else is missing" ;;
 esac
 
@@ -1351,7 +1357,11 @@ query() {
 refusal_fix() {
 	[ -e "/sys/class/net/$1" ] || { printf 'pfw attaches once there is one; pfw detach %s stops waiting for it' "$1"; return; }
 	case $(readlink -f "/sys/class/net/$1/device/driver" 2>/dev/null) in
-	*/ena) printf 'AWS needs an MTU of 3498 or less and half the queues free: https://pfw.sh/docs/concepts/interfaces/#on-aws' ;;
+	*/ena)
+		lacking=$(unfit "$1")
+		if [ -n "$lacking" ]; then printf 'pfw fit %s changes what its driver needs, now and at every boot: %s' "$1" "$(unfit_said "$lacking")"
+		else printf 'pfw attach %s tries now; sudo dmesg may say more' "$1"; fi
+		;;
 	*) printf "sudo dmesg may say more. pfw tries again by itself; pfw attach %s tries now" "$1" ;;
 	esac
 }
@@ -1612,6 +1622,185 @@ change() {
 	save
 }
 
+# ---- fit --------------------------------------------------------------------
+# Some network drivers take an XDP program only within limits that the host's
+# own settings break. `pfw fit` brings an interface within them, now and at
+# each boot. The service cannot: it runs in yeet, which holds no such right.
+
+SYSFS=${PFW_SYSFS:-/sys/class/net}
+UNITS=${PFW_UNITS:-/etc/systemd/system}
+
+driver_of() { basename "$(readlink -f "$SYSFS/$1/device/driver" 2>/dev/null)" 2>/dev/null || true; }
+# ethtool is in sbin, which a user's PATH may leave out.
+channels() { (PATH=$PATH:/usr/sbin:/sbin && ethtool -l "$1" 2>/dev/null) | sed -n 's/^Combined:[[:space:]]*//p'; }
+
+# What has to change before the driver takes pfw on `$1`, one a line, as
+# WHAT NOW WANTED. Nothing for an interface that is within its limits, or
+# whose driver has none known here.
+#
+#   ena (AWS)   an MTU of 3498 or less, and half the queues left for XDP
+unfit() {
+	case $(driver_of "$1") in
+	ena) most_mtu=3498 ;;
+	*) return 0 ;;
+	esac
+	mtu=$(cat "$SYSFS/$1/mtu")
+	[ "$mtu" -le "$most_mtu" ] || printf 'mtu %s %s\n' "$mtu" "$most_mtu"
+	counts=$(channels "$1")
+	most=$(printf '%s\n' "$counts" | sed -n 1p) now=$(printf '%s\n' "$counts" | sed -n 2p)
+	case $most$now in
+	'' | *[!0-9]*) printf 'queues ? ?\n' ;;
+	*) [ "$now" -le $((most / 2)) ] || printf 'queues %s %s\n' "$now" $((most / 2)) ;;
+	esac
+}
+# Those lines for a person: `MTU 9001 to 3498, queues 2 to 1`.
+unfit_said() {
+	printf '%s\n' "$1" | while read -r what now wanted; do
+		case $what$wanted in
+		mtu*) printf 'MTU %s to %s\n' "$now" "$wanted" ;;
+		'queues?') printf 'queues to half of what it has (needs ethtool)\n' ;;
+		*) printf 'queues %s to %s\n' "$now" "$wanted" ;;
+		esac
+	done | paste -sd, - | sed 's/,/, /g'
+}
+
+as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
+# Both or neither: what cannot be done is found before anything changes.
+fit_set() {
+	case $2 in
+	*'queues ? ?'*) die "how many queues $1 has is not known: install ethtool, then run this again" ;;
+	*'queues 1 0'*) die "$1 has one queue, and its driver needs a second for XDP: pfw cannot attach to it on this machine" ;;
+	esac
+	printf '%s\n' "$2" | while read -r what _ wanted; do
+		case $what in
+		mtu) as_root ip link set "$1" mtu "$wanted" ;;
+		queues) as_root env "PATH=$PATH:/usr/sbin:/sbin" ethtool -L "$1" combined "$wanted" ;;
+		esac </dev/null || exit 1
+	done
+}
+
+is_kept() { [ -e "$UNITS/multi-user.target.wants/pfw-fit@$1.service" ]; }
+# Before yeetd, which starts pfw. It is worked out again at each boot: a
+# machine moved to another size has another number of queues.
+fit_keep() {
+	command -v systemctl >/dev/null 2>&1 || die "$1 is fit until the next boot: with no systemd here, run pfw fit --now $1 at each one, before yeet starts"
+	self=$(command -v -- "$0")
+	self=$(cd "$(dirname "$self")" && pwd)/$(basename "$self")
+	staged=$(mktemp)
+	cat >"$staged" <<-UNIT
+		# Written by pfw fit; pfw fit --undo takes it away.
+		[Unit]
+		Description=Settings pfw needs on %i
+		Wants=network-online.target
+		After=network-online.target
+		Before=yeetd.service
+
+		[Service]
+		Type=oneshot
+		Environment=HOME=/root
+		ExecStart=$self fit --now %i
+
+		[Install]
+		WantedBy=multi-user.target
+	UNIT
+	chmod 0644 "$staged"
+	as_root cp "$staged" "$UNITS/pfw-fit@.service" && as_root systemctl daemon-reload && as_root systemctl enable --quiet "pfw-fit@$1.service" || {
+		rm -f "$staged"
+		die "could not write $UNITS/pfw-fit@.service: $1 is fit until the next boot"
+	}
+	rm -f "$staged"
+}
+
+fit_one() {
+	lacking=$(unfit "$1")
+	[ -z "$lacking" ] || fit_set "$1" "$lacking" || exit 1
+	[ -z "$lacking" ] || say "$(ok '✔') $(strong "$1")  $(label "$(unfit_said "$lacking")")"
+	[ -n "${only_now:-}" ] || is_kept "$1" || {
+		fit_keep "$1"
+		say "$(ok '✔') $(strong "$1")  $(label 'set again at every boot, by') $(value "pfw-fit@$1.service")"
+	}
+}
+
+fit() {
+	how='' only_now=''
+	case ${1:-} in --check | --undo) how=$1 && shift ;; --now) only_now=1 && shift ;; esac
+	[ $# -ge 1 ] || usage
+	[ -n "$only_now" ] || is_local || die "pfw fit changes this machine's own interfaces, and pfw is set to talk to $PFW_URL"
+	for iface in $(together "$@" | tr ',' ' '); do
+		case $iface in -* | */*) usage ;; esac
+		[ -e "$SYSFS/$iface" ] || die "no such interface: $iface"
+		case $how in
+		--check)
+			lacking=$(unfit "$iface")
+			[ -z "$lacking" ] || say "$iface: $(unfit_said "$lacking")"
+			[ "$(driver_of "$iface")" != ena ] || is_kept "$iface" || say "$iface: set again at every boot"
+			;;
+		--undo)
+			is_kept "$iface" || die "pfw fit set nothing on $iface"
+			as_root systemctl disable --quiet "pfw-fit@$iface.service"
+			say "$(ok '✔') $(strong "$iface")  $(label 'goes back to its own settings at the next boot')"
+			;;
+		*)
+			if [ "$(driver_of "$iface")" = ena ]; then fit_one "$iface"
+			elif [ -z "$only_now${PFW_DEPLOY:-}" ]; then say "$(ok '✔') $(strong "$iface")  $(label 'needs nothing set')"; fi
+			;;
+		esac
+	done
+	[ -z "$how$only_now${PFW_DEPLOY:-}" ] || return 0
+	# One the firewall was waiting for can be attached now.
+	query status || return 0
+	for iface in $(together "$@" | tr ',' ' '); do
+		case $reply in *"  waiting  $iface is not protected"*) change "attach $iface" ;; esac
+	done
+}
+
+# Asks to fit `$1`, when it has to be before pfw can attach. The answer is
+# no unless somebody says yes.
+fit_offer() {
+	lacking=$(unfit "$1")
+	[ -n "$lacking" ] || return 0
+	say "$(warn '▲') $(strong "$1") $(label 'takes pfw only with other network settings:')"
+	printf '%s\n' "$lacking" | while read -r what now wanted; do
+		case $what in
+		mtu) say "    MTU     $(value "$now") to $(value "$wanted")  $(note 'large transfers inside the same network get less efficient')" ;;
+		queues) say "    queues  $(value "$now") to $(value "$wanted")  $(note 'fewer CPU cores receive packets')" ;;
+		esac
+	done
+	say "    $(note 'the network can drop for a moment, and pfw sets them again at every boot')"
+	printf '%s ' "$(strong 'change them? [y/N]')"
+	read -r answer || answer=''
+	case $answer in y | Y | yes) fit_one "$1" ;; esac
+}
+
+attach_to() {
+	fitting='' short=''
+	left=$#
+	while [ "$left" -gt 0 ]; do
+		case $1 in --fit) fitting=1 ;; -*) usage ;; *) set -- "$@" "$1" ;; esac
+		shift
+		left=$((left - 1))
+	done
+	[ $# -ge 1 ] || usage
+	if is_local; then
+		for iface in $(together "$@" | tr ',' ' '); do
+			[ -n "$(unfit "$iface")" ] || continue
+			if [ -n "$fitting" ]; then fit_one "$iface"
+			elif [ "$format" != json ] && [ -z "${PFW_DEPLOY:-}" ] && [ -t 0 ] && [ -t 1 ]; then fit_offer "$iface"; fi
+			[ -z "$(unfit "$iface")" ] || short=$iface
+		done
+	fi
+	if ask "$format" <<-ASK; then
+		@$format attach $(together "$@")
+	ASK
+		say "$reply"
+		save
+	else
+		say "$reply"
+		[ -z "$short" ] || [ "$format" = json ] || say "  $(note "$short needs other network settings first: $(if [ -n "${PFW_DEPLOY:-}" ]; then printf "pfw_fit_interfaces: true in the group's file sets them"; else printf 'pfw attach %s --fit sets them' "$short"; fi)")"
+		exit 1
+	fi
+}
+
 # ---- setup ------------------------------------------------------------------
 # From a fresh install to a policy rehearsing in shadow mode: the first steps
 # of the guide, asked one at a time. Nothing it does blocks anything.
@@ -1692,6 +1881,7 @@ setup() {
 	fi
 	if [ -n "$want_iface" ]; then answer=$want_iface; else prompt 'filter which interface?' "${suggested:-lo}"; fi
 	wanted=$(together $answer)
+	[ -n "$assume" ] || [ ! -t 0 ] || for each in $(printf '%s' "$wanted" | tr ',' ' '); do fit_offer "$each"; done
 	tell "attach $wanted"
 	for each in $now; do
 		case ",$wanted," in *",$each,"*) ;; *) tell "detach $each" ;; esac
@@ -1867,6 +2057,10 @@ uninstall() {
 		"$YEET" service stop "$PFW_SERVICE" >/dev/null 2>&1 || true
 		"$YEET" service remove "$PFW_SERVICE" >/dev/null 2>&1 || true
 	fi
+	for each in "$UNITS"/multi-user.target.wants/pfw-fit@*.service; do
+		[ ! -L "$each" ] || as_root systemctl disable --quiet "$(basename "$each")" || true
+	done
+	[ ! -e "$UNITS/pfw-fit@.service" ] || remove "$UNITS/pfw-fit@.service" || true
 	# The command last, so a removal that fails can be run again.
 	[ -z "$purge" ] || rm -rf "$settings" "$PFW_CACHE"
 	for each in "$state" "$prefix/share/bash-completion/completions/pfw" "$prefix/share/zsh/site-functions/_pfw" "$prefix/share/pfw" "$prefix/bin/pfw"; do
@@ -1912,7 +2106,7 @@ __complete() {
 	done
 	if [ $# -le 1 ]; then
 		offer up down restart status doctor setup logs metrics upgrade uninstall \
-			interfaces attach detach remote pull ls apply clear shadow enforce offenders \
+			interfaces attach detach fit remote pull ls apply clear shadow enforce offenders \
 			confirm rollback save owner knob config new hosts menuconfig webconfig version help -C --json --color --no-color --help --version
 		return
 	fi
@@ -1946,7 +2140,14 @@ __complete() {
 			esac
 		fi
 		;;
-	attach) offer_interfaces ;;
+	attach)
+		offer_interfaces
+		offer --fit
+		;;
+	fit)
+		offer_interfaces
+		offer --check --now --undo
+		;;
 	detach) from_service attached ;;
 	pull) offer_remotes ;;
 	ls)
@@ -2758,7 +2959,7 @@ try() { ("$@") || true; }
 # The group files are YAML of one shape, the one written here: a key a line,
 # lists and maps indented under theirs. A key the menu does not know is kept
 # as it is.
-GROUP_KEYS='pfw_shadow pfw_trial pfw_interfaces pfw_default pfw_first pfw_routes pfw_knobs pfw_health_urls pfw_health_commands pfw_alert_channel pfw_alert_rate pfw_census pfw_agent_every'
+GROUP_KEYS='pfw_shadow pfw_trial pfw_interfaces pfw_fit_interfaces pfw_default pfw_first pfw_routes pfw_knobs pfw_health_urls pfw_health_commands pfw_alert_channel pfw_alert_rate pfw_census pfw_agent_every'
 # pfw_alert_channel, pfw_alert_rate and pfw_agent_every are of a pfw that had a Slack alarm and an
 # agent: no menu sets them, and a group saved here loses them.
 
@@ -2805,7 +3006,7 @@ group_load() {
 	g_default=$(yaml_scalar "$gf" pfw_default)
 	g_first=$(yaml_list "$gf" pfw_first) g_routes=$(yaml_routes "$gf") g_knobs=$(yaml_knobs "$gf")
 	g_urls=$(yaml_list "$gf" pfw_health_urls) g_commands=$(yaml_list "$gf" pfw_health_commands)
-	g_census=$(yaml_scalar "$gf" pfw_census)
+	g_census=$(yaml_scalar "$gf" pfw_census) g_fit=$(yaml_scalar "$gf" pfw_fit_interfaces)
 }
 # The policy a census copies packets with: run first where pfw_census is on.
 # The deploy reads it from the fleet's own policies, so it is put there.
@@ -2836,6 +3037,7 @@ group_save() {
 		[ -z "$g_shadow" ] || printf 'pfw_shadow: %s\n' "$g_shadow"
 		[ -z "$g_trial" ] || printf 'pfw_trial: %s\n' "$g_trial"
 		[ -z "$g_ifaces" ] || printf 'pfw_interfaces: [%s]\n' "$(printf '%s' "$g_ifaces" | sed 's/ /, /g')"
+		[ -z "$g_fit" ] || printf 'pfw_fit_interfaces: %s\n' "$g_fit"
 		[ -z "$g_default" ] || printf 'pfw_default: %s\n' "$(yaml_word "$g_default")"
 		[ -z "$g_first" ] || {
 			printf 'pfw_first:\n'
@@ -3030,6 +3232,7 @@ menu_group() {
 	while :; do
 		group_load "$group"
 		shadow=${g_shadow:-$(yaml_scalar "$(group_file all)" pfw_shadow)}
+		fitting=${g_fit:-$(yaml_scalar "$(group_file all)" pfw_fit_interfaces)}
 		heading "$group" "What the machines in $group run, kept in inventory/group_vars/$group.yml."
 		item 1 'Rehearse only: verdicts are counted, nothing is blocked' "${shadow:-false}" flag
 		item 2 'How long a change is on trial' "${g_trial:-$(yaml_scalar "$(group_file all)" pfw_trial)}" value
@@ -3040,6 +3243,7 @@ menu_group() {
 		item 7 'Knobs' "$(how_many "$g_knobs")" menu
 		item 8 'Health checks' "$(how_many "$(printf '%s\n%s\n' "$g_urls" "$g_commands")")" menu
 		item 9 'Census: count what every policy in git would stop, on the machine' "${g_census:-false}" flag
+		item f "Change the interfaces' MTU and queues where pfw needs it, as on AWS" "${fitting:-false}" flag
 		leave b back
 		choose
 		case $answer in
@@ -3144,6 +3348,7 @@ menu_group() {
 				census_tap
 			fi
 			;;
+		f) g_fit=$([ "$fitting" = true ] && printf false || printf true) ;;
 		b | q) return ;;
 		*) continue ;;
 		esac
@@ -3568,7 +3773,7 @@ menu_to_web() {
 #   machine    NAME WHERE GROUP TAGS    TAGS with commas between, or -
 #   remote     NAME URL REF             REF is - when it is not pinned
 #   group      NAME KIND FILE           KIND is all, group or tag; FILE is yes or no
-#   set        GROUP KEY VALUE          shadow, trial, interfaces, default, census
+#   set        GROUP KEY VALUE          shadow, trial, interfaces, fit, default, census
 #   first      GROUP POLICY
 #   route      GROUP POLICY|PORT|PROTO|DST|IFACE
 #   knob       GROUP POLICY NAME VALUE
@@ -3612,6 +3817,7 @@ fleet_show() {
 		[ -z "$g_ifaces" ] || printf 'set\t%s\tinterfaces\t%s\n' "$shown" "$g_ifaces"
 		[ -z "$g_default" ] || printf 'set\t%s\tdefault\t%s\n' "$shown" "$g_default"
 		[ "$g_census" != true ] || printf 'set\t%s\tcensus\ttrue\n' "$shown"
+		[ -z "$g_fit" ] || printf 'set\t%s\tfit\t%s\n' "$shown" "$g_fit"
 		printf '%s\n' "$g_first" | grep . | while IFS= read -r line; do printf 'first\t%s\t%s\n' "$shown" "$line"; done
 		printf '%s\n' "$g_routes" | grep . | while IFS= read -r line; do printf 'route\t%s\t%s\n' "$shown" "$line"; done
 		printf '%s\n' "$g_knobs" | grep . | while IFS= read -r line; do printf 'knob\t%s\t%s\n' "$shown" "$line"; done
@@ -3635,7 +3841,7 @@ fleet_group() {
 	[ $# -eq 1 ] || die "pfw fleet group takes the group's name, and its settings on stdin"
 	group=$1
 	case $group in '' | *[!A-Za-z0-9_]* | [0-9]* | all | ungrouped) die "$group is not a name for a group" ;; esac
-	g_shadow='' g_trial='' g_ifaces='' g_default='' g_first='' g_routes='' g_knobs='' g_urls='' g_commands='' g_census=''
+	g_shadow='' g_trial='' g_ifaces='' g_default='' g_first='' g_routes='' g_knobs='' g_urls='' g_commands='' g_census='' g_fit=''
 	while IFS=$TAB read -r kind one two three; do
 		case $kind in
 		set)
@@ -3652,6 +3858,9 @@ fleet_group() {
 				;;
 			default) g_default=$two ;;
 			census) [ "$two" != true ] || g_census=true ;;
+			fit)
+				case $two in true | false) g_fit=$two ;; *) die "fit is true or false" ;; esac
+				;;
 			*) die "no such setting of a group: $one" ;;
 			esac
 			;;
@@ -3913,7 +4122,7 @@ if [ "$verb" = knob ]; then
 fi
 
 case $verb in
-setup | upgrade | uninstall | __complete)
+setup | upgrade | uninstall | fit | __complete)
 	"$verb" "$@"
 	exit $?
 	;;
@@ -4005,7 +4214,7 @@ metrics)
 	printf '@%s metrics\n' "$format" | send
 	;;
 attach)
-	if [ $# -eq 0 ]; then list_interfaces; else change "attach $(together "$@")"; fi
+	if [ $# -eq 0 ]; then list_interfaces; else attach_to "$@"; fi
 	;;
 interfaces | ifaces)
 	[ $# -eq 0 ] || usage

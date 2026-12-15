@@ -91,11 +91,12 @@ again: within seconds at first, then at most five minutes apart.
 
 The rest of the line is the reason. Either the host has no interface of that
 name yet, or its network driver refused pfw. AWS's driver refuses an MTU above
-3498, or more than half of the card's queues in use: see
-<https://pfw.sh/docs/concepts/interfaces/#on-aws>.
+3498, or more than half of the card's queues in use. `pfw fit` changes both,
+now and at every boot: see [its entry](commands.md#pfw-fit-iface).
 
 ```sh
 pfw doctor             # what to do about it
+pfw fit eth0           # change the MTU and queues, where the driver needs it
 pfw attach eth0        # try now
 pfw detach eth0        # stop trying
 ```

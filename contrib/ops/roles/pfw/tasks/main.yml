@@ -159,6 +159,24 @@
   register: pfw_pinned
   changed_when: "'PFW_PINNED' in pfw_pinned.stdout"
 
+# Before pfw is attached: a driver that refuses it with the host's own MTU and
+# queues, as AWS's does. Nothing is said, and nothing changes, where it fits.
+- name: Fit the interfaces to pfw
+  ansible.builtin.command: pfw --no-color fit {{ ansible_check_mode | ternary('--check ', '') }}{{ pfw_interfaces | join(' ') }}
+  environment:
+    PFW_DEPLOY: "1"
+  check_mode: false
+  register: pfw_fitted
+  changed_when: pfw_fitted.stdout | length > 0
+  # A plan for a machine whose pfw is older than this has no such command.
+  failed_when: pfw_fitted.rc != 0 and not ansible_check_mode
+  when: pfw_fit_interfaces | bool and pfw_interfaces | default([], true) | length > 0
+
+- name: Say what fitting them changes
+  ansible.builtin.debug:
+    msg: "{{ pfw_fitted.stdout_lines }}"
+  when: pfw_fitted is changed
+
 - name: Make the firewall match
   pfw_state: &pfw_wanted
     interfaces: "{{ pfw_interfaces | default(omit) }}"
