@@ -20,6 +20,8 @@ pfw_knobs: {}
 pfw_remotes: {}
 
 # URLs asked from where the deploy runs, and commands run on the host.
+# A URL counts only when it answered before the change too, and only for a
+# change that enforces.
 pfw_health_urls: []
 pfw_health_commands: []
 

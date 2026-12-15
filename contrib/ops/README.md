@@ -46,7 +46,7 @@ AGENTS.md                        how an agent adds a rule
 ```yaml
 # inventory/group_vars/edge.yml
 pfw_interfaces: [eth0]
-pfw_shadow: false                 # true rehearses: counted, nothing blocked
+pfw_shadow: true                  # rehearse: counted, nothing blocked. false enforces
 pfw_default: http/scrapers.pfc    # a path under policies/, or REMOTE:PATH
 pfw_first:
   - net/blocklist.pfc
@@ -56,7 +56,7 @@ pfw_routes:
 pfw_knobs:
   http/scrapers.pfc:
     port: 80
-pfw_health_urls:
+pfw_health_urls:                  # optional: a site of yours that should keep answering
   - "http://{{ ansible_host }}/"
 ```
 
@@ -106,7 +106,10 @@ On the canaries, then on every other machine a quarter at a time:
 3. A change to a firewall that enforces is made **on trial**
    (`pfw_trial`, ten minutes).
 4. Opens a new SSH connection, asks `pfw_health_urls` from where the deploy
-   runs, and runs `pfw_health_commands` on the machine.
+   runs, and runs `pfw_health_commands` on the machine. Each URL was asked
+   before the change too: one that did not answer then says nothing of the
+   change, and the deploy says so and goes on without it. A change that only
+   rehearses asks none.
 5. Runs `pfw confirm`, and looks once more that the firewall is as deployed.
 
 A check that fails rolls the trial back and stops the deploy before the

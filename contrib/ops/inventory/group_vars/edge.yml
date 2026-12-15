@@ -1,7 +1,10 @@
 # What an edge machine runs. A policy is a path under policies/, or
 # REMOTE:PATH for one from another pfw remote, such as rules:baseline/pass.pfc.
 pfw_interfaces: [eth0]
-pfw_shadow: false
+
+# Rehearse: verdicts are counted and nothing is blocked. Once the counts are
+# what you expect, make it false, and the next deploy enforces.
+pfw_shadow: true
 
 pfw_default: http/scrapers.pfc
 
@@ -16,6 +19,8 @@ pfw_knobs:
   http/scrapers.pfc:
     port: 80
 
-# Asked from where the deploy runs, once the change is in place.
-pfw_health_urls:
-  - "http://{{ ansible_host }}/"
+# A site of yours that should keep answering. Asked from where the deploy runs,
+# before a change that enforces and after it: one that answered before and not
+# after undoes the change. One that did not answer before is not used.
+# pfw_health_urls:
+#   - "http://{{ ansible_host }}/"

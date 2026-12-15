@@ -298,7 +298,9 @@ answers 4 2 s b q >/dev/null
 has 'and choosing it sets every workflow' "$(grep -h 'runs-on' "$menu"/.github/workflows/*.yml | sort -u | flat)" 'runs-on: self-hosted'
 answers 4 2 u b q >/dev/null
 has 'a machine is added from the menu' "$said" 'web-1 = deploy@10.0.0.1  in edge  #prod'
-answers 2 1 1 1 2 5m 3 'eth0 eth1' 4 1 6 a rules:http/crawlers.pfc udp/53 '' '' 6 a http/scrapers.pfc '' 10.1.2.3 eth1 7 1 port 443 7 2 port 8080 8 c 'pfw status' b b q >/dev/null
+has 'a new fleet only rehearses' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_shadow: true'
+lacks 'a new fleet has no health URL: it may have no site' "$(grep -v '^#' "$menu/inventory/group_vars/edge.yml")" 'pfw_health_urls'
+answers 2 1 1 2 5m 3 'eth0 eth1' 4 1 6 a rules:http/crawlers.pfc udp/53 '' '' 6 a http/scrapers.pfc '' 10.1.2.3 eth1 7 1 port 443 7 2 port 8080 8 c 'pfw status' b b q >/dev/null
 edge=$(flat <"$menu/inventory/group_vars/edge.yml")
 has 'a group is set to enforce, with its trial and interfaces' "$edge" 'pfw_shadow: false pfw_trial: 5m pfw_interfaces: [eth0, eth1] pfw_default: http/scrapers.pfc'
 has 'routes are written with only the parts they name' "$edge" 'pfw_routes:   - policy: rules:http/crawlers.pfc     port: udp/53   - policy: http/scrapers.pfc     dst: 10.1.2.3     iface: eth1'

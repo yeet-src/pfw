@@ -160,12 +160,12 @@ What a group runs is its file, `inventory/group_vars/GROUP.yml`:
 
 ```yaml
 pfw_interfaces: [eth0]
-pfw_shadow: false                 # true rehearses: counted, nothing blocked
+pfw_shadow: true                  # rehearse: counted, nothing blocked. false enforces
 pfw_default: http/scrapers.pfc    # a path under policies/, or REMOTE:PATH
 pfw_knobs:
   http/scrapers.pfc:
     port: 80
-pfw_health_urls:
+pfw_health_urls:                  # optional: a site of yours that should keep answering
   - "http://{{ ansible_host }}/"
 ```
 
@@ -187,7 +187,9 @@ A deploy goes to the canaries first, then to the rest a quarter at a time.
 On each machine a change to a firewall that enforces is made on trial; the
 deploy checks the machine still answers, runs the group's health checks,
 and only then confirms. A check that fails rolls the change back and stops
-the deploy before the next machine.
+the deploy before the next machine. A health URL is asked before the change
+as well, and one that did not answer then is not used: it cannot say what
+the change did.
 
 From GitHub, a pull request is planned by the check workflow and a merge
 to the default branch deploys. That needs the repository on GitHub, an SSH

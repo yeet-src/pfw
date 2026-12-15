@@ -159,6 +159,30 @@
   register: pfw_pinned
   changed_when: "'PFW_PINNED' in pfw_pinned.stdout"
 
+# A health URL that answers now and not after the change was broken by it. One
+# that does not answer now says nothing of the change: a machine with no web
+# server yet, or one this machine cannot reach. A change that only rehearses
+# blocks nothing, so nothing is asked of it.
+- name: Ask the health URLs before the change
+  ansible.builtin.uri:
+    url: "{{ item }}"
+    timeout: 10
+  delegate_to: localhost
+  loop: "{{ pfw_health_urls }}"
+  register: pfw_before
+  failed_when: false
+  changed_when: false
+  when: not ansible_check_mode and not (pfw_shadow | bool)
+
+- name: Keep the ones that answer
+  ansible.builtin.set_fact:
+    pfw_answering: "{{ pfw_before.results | default([]) | selectattr('status', 'defined') | selectattr('status', 'equalto', 200) | map(attribute='item') | list }}"
+
+- name: Say which health URLs cannot check the change
+  ansible.builtin.debug:
+    msg: "{{ item }} did not answer before the change, so it is not used to check it. If it should answer, see that it does from here, where the deploy runs."
+  loop: "{{ (not ansible_check_mode and not (pfw_shadow | bool)) | ternary(pfw_health_urls | difference(pfw_answering), []) }}"
+
 # Before pfw is attached: a driver that refuses it with the host's own MTU and
 # queues, as AWS's does. Nothing is said, and nothing changes, where it fits.
 - name: Fit the interfaces to pfw
@@ -216,7 +240,7 @@
         url: "{{ item }}"
         timeout: 10
       delegate_to: localhost
-      loop: "{{ pfw_health_urls }}"
+      loop: "{{ pfw_answering }}"
       register: pfw_asked
       until: pfw_asked is succeeded
       retries: 3
@@ -246,7 +270,9 @@
 
     - name: Stop the deploy
       ansible.builtin.fail:
-        msg: "{{ inventory_hostname }} did not pass its checks: the change was {{ 'rolled back' if pfw_result.trial else 'not on trial and is still in place' }}"
+        msg: "{{ inventory_hostname }} did not pass its checks: the change was {{ 'rolled back' if pfw_result.trial else 'not on trial and is still in place' }}{{ ('. ' ~ (pfw_broke | join(', ')) ~ ' answered before the change and not after it') if pfw_broke else '' }}"
+      vars:
+        pfw_broke: "{{ (pfw_asked | default({})).results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | map(attribute='item') | list }}"
 
 # After the firewall, and whether or not it changed: who serves the control
 # page, and who it reaches. With no machine named, what an earlier deploy
