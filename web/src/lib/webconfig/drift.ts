@@ -36,7 +36,8 @@ function route(policy: string, place: string): Route {
 }
 
 /** What a machine's files say, all told: every machine's, then its group's,
- *  then its tags' that have a file. A key said later is the one that holds. */
+ *  then its tags' that have a file, then its own. A key said later is the one
+ *  that holds. */
 export function wanted(fleet: Fleet, machine: Machine): Group {
 	const named = (name: string) => fleet.groups.find((group) => group.name === name && group.file);
 	const layers = [named('all'), named(machine.group), ...[...machine.tags].sort().map(named)].filter((group): group is Group => !!group);
@@ -48,6 +49,8 @@ export function wanted(fleet: Fleet, machine: Machine): Group {
 		if (layer.knobs.length) told.knobs = layer.knobs;
 		if (layer.census) told.census = true;
 	}
+	if (machine.own.interfaces) told.interfaces = machine.own.interfaces;
+	if (machine.own.fit) told.fit = machine.own.fit;
 	return told;
 }
 

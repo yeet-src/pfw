@@ -466,6 +466,49 @@ else
 fi
 
 printf '\n'
+# ---- an import from AWS -----------------------------------------------------
+# Three instances, two of one Name, and an ssh that answers as they would.
+
+ec2=$root/ec2
+mkdir -p "$ec2"
+cp "$root/stub/ssh-keyscan" "$ec2/"
+cat >"$ec2/aws" <<'STUB'
+#!/bin/sh
+printf 'i-0aaaaaaaaaaaaa111\tweb\t198.51.100.1\t10.0.0.1\n'
+printf 'i-0bbbbbbbbbbbbb222\tweb\t198.51.100.2\t10.0.0.2\n'
+printf 'i-0ccccccccccccc333\tDB 1\t198.51.100.3\t10.0.0.3\n'
+STUB
+cat >"$ec2/ssh" <<'STUB'
+#!/bin/sh
+case "$*" in *198.51.100.3*) exit 255 ;; *198.51.100.2*) echo 'eth0 virtio_net' ;; *) echo 'ens5 ena' ;; esac
+STUB
+chmod +x "$ec2/"*
+cloud=$root/cloudfleet
+pfw new "$cloud" >/dev/null 2>&1
+ec2() { PATH="$ec2:$PATH" pfw -C "$cloud" "$@"; }
+at() { cat "$cloud/inventory/$1.yml"; }
+
+has 'instances that share a Name are told apart by their ids' "$(ec2 fleet found aws | cut -f 2 | flat)" 'web-aaaa111 web-bbbb222 db-1'
+said=$(ec2 hosts import aws web-aaaa111 --user admin)
+has 'one is added by the name it was listed with' "$said" 'web-aaaa111 = admin@198.51.100.1'
+has 'its file has its instance' "$(at web-aaaa111)" 'pfw_aws_instance: i-0aaaaaaaaaaaaa111'
+has 'the private address to listen at' "$(at web-aaaa111)" 'pfw_control_listen: 10.0.0.1'
+has 'the interface it has and its group does not say' "$(at web-aaaa111)" 'pfw_interfaces: [ens5]'
+has 'and that its MTU and queues may be changed' "$(at web-aaaa111)" 'pfw_fit_interfaces: true'
+has 'and each is said' "$said" 'a deploy changes the MTU and queues of ens5'
+has 'the page is told what is its own' "$(ec2 fleet show | tr '\t' ' ')" 'own web-aaaa111 interfaces ens5'
+has 'the other keeps its name once one is in the fleet' "$(ec2 hosts inventory aws)" 'web-bbbb222  198.51.100.2'
+ec2 hosts import aws web-bbbb222 --user admin >/dev/null
+lacks 'one that is as its group says is told nothing more' "$(at web-bbbb222)" 'pfw_interfaces'
+lacks 'nor that its queues may be changed, with another driver' "$(at web-bbbb222)" 'pfw_fit'
+has 'one that SSH does not reach is added, and says what is not known' "$(ec2 hosts import aws db-1 --user admin 2>&1)" 'db-1 did not say which interface it has'
+has 'importing again adds none' "$(ec2 hosts import aws)" '0 added, 3 already here'
+sed -i.bak 's/198.51.100.1$/203.0.113.9/' "$cloud/inventory/web-aaaa111.yml" && rm -f "$cloud/inventory/"*.bak
+has 'one whose address changed is still known, by its instance' "$(ec2 hosts import aws --dry-run)" '0 to add, 3 already here'
+ec2 hosts tag prod web-aaaa111 >/dev/null
+has 'a host with settings of its own can be tagged' "$(ec2 hosts ls)" '#prod'
+has 'and keeps them' "$(at web-aaaa111 | flat)" 'pfw_interfaces: [ens5]       pfw_fit_interfaces: true prod:'
+
 # The setting that lets a deploy change an interface, through both menus.
 fleet_of=$root/fits
 pfw new "$fleet_of" >/dev/null 2>&1

@@ -22,6 +22,7 @@
 	const differs = (host: Host) => host.steps.flatMap((step) => step.diff).filter((line) => /^[+-]/.test(line));
 	// The other things a deploy does to a machine, said as what they are.
 	const DONE: Record<string, [string, string]> = {
+		'Install what pfw needs of the system': ['What pfw needs of the system was installed', ''],
 		'Install pfw': ['pfw was installed', 'pfw would be installed'],
 		'Log the machine in to yeet': ['Logged in to yeet', 'Would be logged in to yeet'],
 		// A plan says this in its own note, with the versions.

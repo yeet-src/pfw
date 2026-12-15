@@ -127,8 +127,13 @@ function read(shown) {
 			case 'runner': fleet.runner = f[0] ?? ''; break;
 			case 'tailnet-step': fleet.tailnetStep = f[0] === 'yes'; break;
 			case 'machine':
-				fleet.machines.push({ name: f[0], where: f[1], group: f[2], tags: f[3] && f[3] !== '-' ? f[3].split(',') : [] });
+				fleet.machines.push({ name: f[0], where: f[1], group: f[2], tags: f[3] && f[3] !== '-' ? f[3].split(',') : [], own: {} });
 				break;
+			case 'own': {
+				const machine = fleet.machines.find((each) => each.name === f[0]);
+				if (machine) machine.own[f[1]] = f[2];
+				break;
+			}
 			case 'remote': fleet.remotes.push({ name: f[0], url: f[1], ref: f[2] === '-' ? '' : (f[2] ?? '') }); break;
 			case 'group': {
 				const made = { name: f[0], kind: f[1], file: f[2] === 'yes', shadow: '', trial: '', interfaces: '', fit: '', default: '', census: false, first: [], routes: [], knobs: [], urls: [], commands: [] };

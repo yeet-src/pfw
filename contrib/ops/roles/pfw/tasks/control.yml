@@ -53,6 +53,11 @@
         address={{ pfw_control_listen | quote }}
         [ -n "$address" ] || address=$(getent ahostsv4 {{ ansible_host | default(inventory_hostname) | quote }} | awk 'NR == 1 { print $1 }')
         [ -n "$address" ] || { echo "no address to listen on: set pfw_control_listen" >&2; exit 1; }
+        # One that is not on the machine, as a cloud's public address is not, cannot be listened at.
+        ip -o addr | grep -qwF "inet $address" || ip -o addr | grep -qF "inet6 $address/" || {
+          echo "$address is not an address of this machine, so it cannot listen there for the control page: say pfw_control_listen in its file in inventory/, as one of $(ip -o -4 addr show scope global | awk '{ sub("/.*", "", $4); print $4 }' | paste -sd ' ' -)" >&2
+          exit 1
+        }
         listener control "$address:$port"
         if [ "$open" != "$portal" ]; then
           [ -z "$open" ] || "$yeet" service unmount "$service/control" -L /ctl >/dev/null

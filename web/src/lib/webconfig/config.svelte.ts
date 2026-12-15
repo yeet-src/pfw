@@ -5,7 +5,8 @@
 import { toast } from 'svelte-sonner';
 import { token } from '#lib/webconfig/session.js';
 
-export type Machine = { name: string; where: string; group: string; tags: string[] };
+/** `own` is what its file says for it alone, over its group. */
+export type Machine = { name: string; where: string; group: string; tags: string[]; own: { interfaces?: string; fit?: string } };
 export type Remote = { name: string; url: string; ref: string };
 export type Route = { policy: string; port: string; proto: string; dst: string; iface: string };
 export type KnobValue = { policy: string; name: string; value: string };

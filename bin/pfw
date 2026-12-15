@@ -2587,18 +2587,43 @@ found_tailscale() {
 		| @tsv'
 }
 
-# The running EC2 instances, by Name tag, at the public address unless told.
+# The host that is the instance $1, at $2 or $3: by its id, which a host that
+# was imported holds, else by its address.
+aws_held() {
+	[ -n "${fleet:-}" ] || return 0
+	for held in $(host_names); do
+		known=$(host_field "$held" pfw_aws_instance) at=$(host_field "$held" ansible_host)
+		if [ "$known" = "$1" ] || { [ -z "$known" ] && { [ "$at" = "$2" ] || [ "$at" = "$3" ]; }; }; then
+			printf '%s\n' "$held"
+			return
+		fi
+	done
+}
+
+# The running EC2 instances, by Name tag, at the public address unless told:
+# NAME, address, id, and the private address. One the fleet holds has its name
+# there. A Name is no instance's own: several that share one, or one that a
+# host already has, are told apart by the end of their ids.
 found_aws() {
 	command -v aws >/dev/null 2>&1 || die "the aws command is not installed here"
 	listed=$(aws ec2 describe-instances ${2:+--region "$2"} \
 		--filters Name=instance-state-name,Values=running ${1:+"Name=tag:${1%%=*},Values=${1#*=}"} \
 		--query 'Reservations[].Instances[].[InstanceId, Tags[?Key==`Name`]|[0].Value, PublicIpAddress, PrivateIpAddress]' \
 		--output text 2>&1) || die "aws did not list the instances: $(printf '%s\n' "$listed" | tail -n 1)"
+	shared=$(printf '%s\n' "$listed" | while IFS=$TAB read -r id named _; do
+		[ -z "$id" ] || [ "$named" = None ] || printf '%s\n' "$(host_name_of "$named")"
+	done | sort | uniq -d)
 	printf '%s\n' "$listed" | while IFS=$TAB read -r id named public private; do
 		[ -n "$id" ] || continue
 		[ "$named" != None ] || named=$id
+		named=$(host_name_of "$named")
+		held=$(aws_held "$id" "$public" "$private")
+		if [ -n "$held" ]; then named=$held
+		elif printf '%s\n' "$shared" | grep -qxF "$named" || { [ -n "${fleet:-}" ] && [ -e "$fleet/inventory/$named.yml" ]; }; then
+			named=$named-$(printf '%s' "$id" | sed 's/.*\(.......\)$/\1/')
+		fi
 		if [ -n "$3" ] || [ "$public" = None ]; then at=$private; else at=$public; fi
-		[ "$at" = None ] || printf '%s\t%s\t%s\n' "$named" "$at" "$id"
+		[ "$at" = None ] || printf '%s\t%s\t%s\t%s\n' "$named" "$at" "$id" "$private"
 	done
 }
 
@@ -2623,9 +2648,9 @@ asked_for() {
 # the ones asked for.
 narrow() {
 	kept=$(mktemp)
-	while IFS=$TAB read -r named at about; do
+	while IFS=$TAB read -r named at about inside; do
 		named=$(host_name_of "$named")
-		! asked_for "$named" || printf '%s\t%s\t%s\n' "$named" "$at" "$about"
+		! asked_for "$named" || printf '%s\t%s\t%s\t%s\n' "$named" "$at" "$about" "$inside"
 	done <"$1" >"$kept"
 	mv "$kept" "$1"
 }
@@ -2671,12 +2696,12 @@ inventory() {
 	}
 
 	wide_name=0 wide_where=0
-	while IFS=$TAB read -r named at about; do
+	while IFS=$TAB read -r named at about _; do
 		[ "${#named}" -le "$wide_name" ] || wide_name=${#named}
 		[ "${#at}" -le "$wide_where" ] || wide_where=${#at}
 	done <"$found"
 	new=0
-	while IFS=$TAB read -r named at about; do
+	while IFS=$TAB read -r named at about _; do
 		if [ -n "$fleet" ] && [ -e "$fleet/inventory/$named.yml" ]; then
 			held=$(ok "in the fleet, in $(host_group "$named")")
 		else
@@ -2689,6 +2714,58 @@ inventory() {
 	done <"$found"
 	rm -f "$found"
 	[ -z "$fleet" ] || [ "$new" -eq 0 ] || say "$(note "$new not in the fleet: pfw hosts import $from${tag:+ --tag $tag}$only adds them")"
+}
+
+# Adds a setting of its own to a host that was just added, whose file holds
+# its group and nothing after.
+host_set() { printf '      %s: %s\n' "$2" "$3" >>"$fleet/inventory/$1.yml"; }
+# What every host in $1 is told, by its group, else by all.yml.
+group_says() {
+	for each in "$1" all; do
+		told=$(if [ "$2" = pfw_interfaces ]; then yaml_list "$(group_file "$each")" "$2"; else yaml_scalar "$(group_file "$each")" "$2"; fi 2>/dev/null) || told=''
+		[ -z "$told" ] || break
+	done
+	printf '%s\n' "$told"
+}
+
+# What an AWS instance needs said of it that its group cannot know. $1 is the
+# host, $2 the instance, $3 its address in the fleet and $4 its private one.
+aws_settle() {
+	host_set "$1" pfw_aws_instance "$2"
+	# The public address is AWS's and not on the machine, which cannot listen
+	# there: what arrives for it arrives at the private one.
+	if [ "$4" != None ] && [ "$4" != "$3" ]; then
+		host_set "$1" pfw_control_listen "$4"
+		say "$(ok '✔') $(label 'for the control page it listens at') $(value "$4")  $(note "its security group has to let the page's machine reach port 9477")"
+	fi
+
+	[ -n "$scan" ] && [ -s "$fleet/known_hosts" ] || return 0
+	group=$(host_group "$1")
+	told=$(group_says "$group" pfw_interfaces)
+	# Its interface, and that one's driver, as the machine has them.
+	# shellcheck disable=SC2016
+	seen=$(ssh -n -o BatchMode=yes -o ConnectTimeout=8 -o UserKnownHostsFile="$fleet/known_hosts" -o StrictHostKeyChecking=yes "$(host_where "$1")" \
+		'i=$(ip -o route show default | sed -n "s/.* dev \([^ ]*\).*/\1/p" | head -n 1); echo "$i $(basename "$(readlink -f "/sys/class/net/$i/device/driver")")"' 2>/dev/null) || seen=''
+	iface=${seen%% *} driver=${seen#* }
+	case $iface in '' | *[!A-Za-z0-9_.@-]*)
+		caution "$1 did not say which interface it has, over SSH as $(host_where "$1"): before a deploy, say pfw_interfaces in inventory/$1.yml if it is not ${told:-what its group says}"
+		return 0
+		;;
+	esac
+	case $(printf '%s\n' "$told" | grep -c .) in
+	0) ;;
+	1)
+		[ "$told" = "$iface" ] || {
+			host_set "$1" pfw_interfaces "[$iface]"
+			say "$(ok '✔') $(label 'its interface is') $(value "$iface")  $(note "its group says $told")"
+		}
+		;;
+	*) caution "$group says several interfaces, and $1's traffic arrives on $iface: say pfw_interfaces in inventory/$1.yml if they are not the same there" ;;
+	esac
+	if [ "$driver" = ena ] && [ -z "$(group_says "$group" pfw_fit_interfaces)" ]; then
+		host_set "$1" pfw_fit_interfaces true
+		say "$(ok '✔') $(label 'a deploy changes the MTU and queues of') $(value "$iface")  $(note 'its driver refuses pfw otherwise; pfw_fit_interfaces: false leaves them')"
+	fi
 }
 
 hosts_import() {
@@ -2733,7 +2810,7 @@ hosts_import() {
 
 	added=0 skipped=0 failed=0
 	# On descriptor 3: what adds a host may read the terminal.
-	while IFS=$TAB read -r named at about <&3; do
+	while IFS=$TAB read -r named at about inside <&3; do
 		[ -n "$named" ] && [ -n "$at" ] || continue
 		if [ -e "$fleet/inventory/$named.yml" ]; then
 			skipped=$((skipped + 1))
@@ -2742,6 +2819,7 @@ hosts_import() {
 			added=$((added + 1))
 		elif (hosts_add "$named" "${user:+$user@}$at" --group "$group" $([ -n "$scan" ] || printf '%s' --no-scan)); then
 			added=$((added + 1))
+			[ "$from" != aws ] || aws_settle "$named" "$about" "$at" "$inside"
 		else
 			failed=$((failed + 1))
 		fi
@@ -3771,6 +3849,7 @@ menu_to_web() {
 #   runner     LABEL              what the workflows run on
 #   tailnet-step yes|no           whether the workflows can join a tailnet
 #   machine    NAME WHERE GROUP TAGS    TAGS with commas between, or -
+#   own        NAME KEY VALUE           what a machine says for itself: interfaces, fit
 #   remote     NAME URL REF             REF is - when it is not pinned
 #   group      NAME KIND FILE           KIND is all, group or tag; FILE is yes or no
 #   set        GROUP KEY VALUE          shadow, trial, interfaces, fit, default, census
@@ -3797,6 +3876,11 @@ fleet_show() {
 	for machine in $(host_names); do
 		tags=$(host_tags "$machine" | paste -sd ',' -)
 		printf 'machine\t%s\t%s\t%s\t%s\n' "$machine" "$(host_where "$machine")" "$(host_group "$machine")" "${tags:--}"
+		# What it says for itself, over its group.
+		own=$(host_field "$machine" pfw_interfaces | tr -d '[]' | tr ',' ' ' | tr -s ' ')
+		[ -z "$own" ] || printf 'own\t%s\tinterfaces\t%s\n' "$machine" "$own"
+		own=$(host_field "$machine" pfw_fit_interfaces)
+		[ -z "$own" ] || printf 'own\t%s\tfit\t%s\n' "$machine" "$own"
 	done
 	fleet_remotes | while IFS=$TAB read -r known url ref; do
 		printf 'remote\t%s\t%s\t%s\n' "$known" "$url" "${ref:--}"
@@ -3951,7 +4035,7 @@ fleet_command() {
 			;;
 		*) die "pfw fleet found takes tailscale or aws" ;;
 		esac
-		printf '%s\n' "$listed" | while IFS=$TAB read -r named at about; do
+		printf '%s\n' "$listed" | while IFS=$TAB read -r named at about _; do
 			# The name it would have in the fleet, as an import gives it.
 			[ -z "$named" ] || printf 'found\t%s\t%s\t%s\n' "$(host_name_of "$named")" "$at" "${about:--}"
 		done
