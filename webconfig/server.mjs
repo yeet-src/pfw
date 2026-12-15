@@ -316,8 +316,30 @@ function ready(asked) {
 	return { state: 'unreachable', why };
 }
 
-// A plan or a deploy: one at a time, its output sent as it is printed.
+// A plan or a deploy: one at a time, its output sent as it is printed. The
+// last one's is kept, so that a page whose connection dropped, or that was
+// opened again, follows it from where it was.
 let running = null;
+let last = { kind: '', output: '', done: true, pages: new Set() };
+function print(run, text) {
+	run.output += text;
+	for (const page of run.pages) page.write(text);
+}
+function finish(run, text) {
+	running = null;
+	run.done = true;
+	print(run, text);
+	for (const page of run.pages) page.end();
+	run.pages.clear();
+}
+// Sends `response` the output of `run` from character `from` on, and what comes.
+function follow(run, response, from = 0) {
+	response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-pfw-run': run.kind });
+	response.write(run.output.slice(from));
+	if (run.done) return void response.end();
+	run.pages.add(response);
+	response.on('close', () => run.pages.delete(response));
+}
 function ansible(kind, limit, response, adopt) {
 	if (running) refuse(`a ${running.kind} is running already`);
 	// pfw runs its own playbooks on the fleet, at the version the fleet is
@@ -331,18 +353,11 @@ function ansible(kind, limit, response, adopt) {
 	if (adopt) args.push('--adopt');
 	const child = spawn(PFW, args, { cwd: FLEET, env: { ...process.env, ANSIBLE_NOCOWS: '1', ANSIBLE_FORCE_COLOR: '0', PYTHONUNBUFFERED: '1', YEET_API_KEY: yeetKey } });
 	running = { kind, child };
-	response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-	response.write(`$ pfw ${args.slice(3).join(' ')}\n\n`);
-	child.stdout.on('data', (chunk) => response.write(chunk));
-	child.stderr.on('data', (chunk) => response.write(chunk));
-	child.on('error', (error) => {
-		running = null;
-		response.end(`\ncould not run pfw: ${error.message}\n`);
-	});
-	child.on('close', (code) => {
-		running = null;
-		response.end(`\n${code === 0 ? `the ${kind} finished` : `the ${kind} failed (${code})`}\n`);
-	});
+	const run = (last = { kind, output: `$ pfw ${args.slice(3).join(' ')}\n\n`, done: false, pages: new Set() });
+	follow(run, response);
+	for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => print(run, text));
+	child.on('error', (error) => finish(run, `\ncould not run pfw: ${error.message}\nthe ${kind} failed\n`));
+	child.on('close', (code) => run.done || finish(run, `\n${code === 0 ? `the ${kind} finished` : `the ${kind} failed (${code ?? 1})`}\n`));
 	// A page that left does not stop a deploy half way: it runs to its end.
 }
 
@@ -516,6 +531,11 @@ const routes = {
 		const done = await git('commit', '--quiet', '-m', message);
 		if (done.code !== 0) refuse((done.err || done.out).trim().split('\n')[0] || 'git did not commit');
 		return { said: (await git('log', '-1', '--format=%h %s')).out.trim() };
+	},
+	// The last run's output, from a character on: all of it, for a page just opened.
+	'GET /api/run': async ({ query, response }) => {
+		follow(last, response, Math.max(0, Number(query.get('from')) || 0));
+		return null;
 	},
 	'POST /api/run': async ({ body, response }) => {
 		if (body.kind !== 'plan' && body.kind !== 'deploy') refuse('a run is a plan or a deploy');

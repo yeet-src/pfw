@@ -65,6 +65,11 @@ export type Probe = { state: 'ready' | 'none' | 'logged-out' | 'down' | 'no-logi
 export const selectField =
 	'border-input bg-background focus-visible:ring-ring/50 select-field h-9 rounded-md border pl-2.5 pr-8 text-sm shadow-xs outline-none focus-visible:ring-3 dark:bg-input/30';
 
+// How a run's output ends, as the server writes it, and how long it may say
+// nothing before the connection is taken for lost.
+const ENDED = /\nthe (plan|deploy) (finished|failed(?: \(\d+\))?)\n$/;
+const QUIET_MS = 45_000;
+
 class Config {
 	fleet = $state<Fleet | null>(null);
 	/** Why the fleet could not be read, when it could not. */
@@ -88,7 +93,9 @@ class Config {
 			this.unreachable = 'Open this page from the address pfw webconfig printed: it ends in the token the server asks for.';
 			return;
 		}
-		this.load().catch((error: Error) => (this.unreachable = error.message));
+		this.load()
+			.then(() => void this.#resume())
+			.catch((error: Error) => (this.unreachable = error.message));
 	}
 
 	async api<T = Record<string, string>>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
@@ -133,20 +140,55 @@ class Config {
 				headers: { 'x-pfw-token': this.#token, 'content-type': 'application/json' },
 				body: JSON.stringify({ kind, limit, adopt })
 			});
-			if (!response.ok || !response.body) throw new Error((await response.json()).error);
-			const reader = response.body.getReader();
-			const decoder = new TextDecoder();
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				this.output += decoder.decode(value, { stream: true });
-			}
-			await this.load();
+			if (!response.ok) throw new Error((await response.json()).error);
+			await this.#read(response).catch(() => {});
+			await this.#follow();
 		} catch (error) {
 			toast.error((error as Error).message);
 		} finally {
 			this.running = '';
 		}
+	}
+
+	/** Reads what a run prints until it ends, the connection does, or nothing
+	 *  has come for a while: then whoever asked asks for the rest. */
+	async #read(response: Response) {
+		const reader = response.body!.getReader();
+		const decoder = new TextDecoder();
+		for (;;) {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const quiet = new Promise<{ done: true; value: undefined }>((resolve) => (timer = setTimeout(() => resolve({ done: true, value: undefined }), QUIET_MS)));
+			const { done, value } = await Promise.race([reader.read(), quiet]).finally(() => clearTimeout(timer));
+			if (done) return void reader.cancel().catch(() => {});
+			this.output += decoder.decode(value, { stream: true });
+		}
+	}
+
+	/** Follows the run to its end. It is the server's, and goes on whether or
+	 *  not this page is connected to it. */
+	async #follow() {
+		for (let missed = 0; !ENDED.test(this.output); ) {
+			const response = await fetch(`/api/run?from=${this.output.length}`, { headers: { 'x-pfw-token': this.#token } }).catch(() => null);
+			if (response?.ok) {
+				if (!response.headers.get('x-pfw-run')) throw new Error("The page's server was started again, and no longer has what the run printed. Plan to see where the machines are.");
+				missed = 0;
+				await this.#read(response).catch(() => {});
+			} else if (++missed > 30) throw new Error("The page's server does not answer. A deploy it was running may still be going.");
+			if (!ENDED.test(this.output)) await new Promise((resolve) => setTimeout(resolve, 2000));
+		}
+		await this.load();
+	}
+
+	/** Picks up a run that was going when this page was opened. */
+	async #resume() {
+		const kind = this.fleet?.running;
+		if (kind !== 'plan' && kind !== 'deploy') return;
+		this.output = '';
+		this.running = kind;
+		this.tab = 'deploy';
+		await this.#follow()
+			.catch((error: Error) => toast.error(error.message))
+			.finally(() => (this.running = ''));
 	}
 }
 
