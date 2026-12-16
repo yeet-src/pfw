@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../routes/layout.css';
+	import favicon from '#lib/favicon.svg?raw';
 	import { ModeWatcher } from 'mode-watcher';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 	import Confirm from '#lib/components/Confirm.svelte';
@@ -12,6 +13,7 @@
 
 <svelte:head>
 	<title>pfw fleet configuration</title>
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,{encodeURIComponent(favicon)}" />
 </svelte:head>
 
 <ModeWatcher />
