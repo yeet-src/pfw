@@ -2,8 +2,8 @@
  * files. The server asks each machine over SSH, as a deploy logs in, and
  * only reads: this page does not change a firewall. The control page does.
  */
-import { config, type Probe } from '#lib/webconfig/config.svelte.js';
-import type { Status } from '#lib/webconfig/status.js';
+import { config, type Fleet, type Machine, type Probe } from '#lib/webconfig/config.svelte.js';
+import type { Owner, Status } from '#lib/webconfig/status.js';
 
 export type Seen = { status?: Status; version?: string; unreachable?: string };
 type Asked = { status: Status; version?: string } | { probe: Probe };
@@ -29,6 +29,8 @@ class Live {
 			if ('status' in asked) {
 				this.seen[name] = { status: asked.status, version: asked.version };
 				delete this.probed[name];
+				// Claimed: the choice was for that deploy, and is done with.
+				if (config.claim.includes(name) && asked.status.fleet?.id === config.fleet?.id) config.claim = config.claim.filter((each) => each !== name);
 			} else {
 				this.seen[name] = { unreachable: asked.probe.why ?? asked.probe.state };
 				this.probed[name] = asked.probe;
@@ -62,3 +64,9 @@ class Live {
 }
 
 export const live = new Live();
+
+/** The other fleet a machine belongs to, when one deployed to it last. */
+export function otherFleet(fleet: Fleet, machine: Machine): Owner | null {
+	const owner = live.seen[machine.name]?.status?.fleet;
+	return owner && fleet.id && owner.id !== fleet.id ? owner : null;
+}

@@ -65,7 +65,7 @@ run, and deploy. Watching them is the control page's.
   does but for these, which only the page has:
   - [ ] The Tailscale identity for GitHub's runner, and "joins your
     tailnet" as a runner to choose.
-  - [ ] Taking over a machine another fleet deployed to (`--adopt`).
+  - [ ] Claiming a machine another fleet deployed to (`--claim`).
   - [ ] The yeet API key a deploy installs pfw with, which the menus take
     only from `YEET_API_KEY`.
   - [ ] Moving the fleet to this pfw's version, and migrating a fleet an
