@@ -1,12 +1,15 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import Field from '#lib/components/webconfig/Field.svelte';
+	import MachinePicker from '#lib/components/webconfig/MachinePicker.svelte';
 	import RunView from '#lib/components/webconfig/RunView.svelte';
-	import { config, type Fleet } from '#lib/webconfig/config.svelte.js';
+	import { wanted } from '#lib/webconfig/drift.js';
+	import { config, hasPolicy, type Fleet } from '#lib/webconfig/config.svelte.js';
 	import { confirm } from '#lib/confirm.svelte.js';
 	import { live } from '#lib/webconfig/live.svelte.js';
 
@@ -19,24 +22,40 @@
 	let key = $state('');
 	async function keyed(event: SubmitEvent) {
 		event.preventDefault();
-		if (await config.act('The server holds the key until it stops', '/api/key', { key: key.trim() })) key = '';
+		if (await config.act('The key is saved until pfw webconfig stops', '/api/key', { key: key.trim() })) key = '';
 	}
 	const forget = () => config.act('The key is forgotten', '/api/key', { key: '' });
 	// The machines a deploy would have to set up, which is when a key matters.
 	const unset = $derived(fleet.machines.filter((machine) => ['none', 'logged-out'].includes(live.probed[machine.name]?.state ?? '')).map((machine) => machine.name));
 
-	// What a limit can name: every group and tag, and how many machines each is.
-	const places = $derived(
-		[...new Set([...fleet.machines.map((machine) => machine.group), ...fleet.machines.flatMap((machine) => machine.tags)])]
-			.sort()
-			.map((name) => ({ name, count: fleet.machines.filter((machine) => machine.group === name || machine.tags.includes(name)).length }))
-	);
+	// All machines, or the ones chosen. Chosen and none of them is nowhere to
+	// go, though to Ansible no limit is every machine: it is never run so.
+	let some = $state(!!config.limit.trim());
+	$effect(() => {
+		if (config.limit.trim()) some = true;
+	});
 	const within = $derived.by(() => {
+		if (!some) return fleet.machines;
 		const words = config.limit.split(',').map((word) => word.trim()).filter(Boolean);
-		if (!words.length) return fleet.machines;
 		return fleet.machines.filter((machine) => words.some((word) => word === machine.name || word === machine.group || machine.tags.includes(word)));
 	});
-	const limited = $derived(within.length);
+	const nowhere = $derived(some && within.length === 0);
+
+	// Machines another fleet deployed to: the only ones taking over is about.
+	const foreign = $derived(
+		within.filter((machine) => {
+			const owner = live.seen[machine.name]?.status?.fleet;
+			return !!owner && !!fleet.id && owner.id !== fleet.id;
+		})
+	);
+	// Groups in it that have no policy: a deploy goes through, and pfw then
+	// checks nothing there, which nobody means.
+	const bare = $derived([...new Set(within.filter((machine) => !hasPolicy(wanted(fleet, machine))).map((machine) => machine.group))]);
+	// The machines can be asked from here too, when this tab is the first opened.
+	const asked = $derived(fleet.machines.map((machine) => machine.name).join('\n'));
+	$effect(() => live.watch(asked.split('\n').filter(Boolean)));
+
+	const FILE: Record<string, string> = { '??': 'New', M: 'Changed', A: 'New', D: 'Removed', R: 'Renamed' };
 
 	// What is not committed, read again whenever that changes.
 	let diff = $state('');
@@ -73,18 +92,20 @@
 	const named = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '));
 
 	function deploy() {
+		if (nowhere) return;
 		const setup = sets.length
-			? ` It sets up ${named(sets)}: installs pfw where there is none and logs ${sets.length === 1 ? 'it' : 'them'} in to yeet, with ${fleet.key ? 'the key the server holds' : 'a key, which the server does not hold yet'}.`
+			? ` It sets up ${named(sets)}: installs pfw where there is none and logs ${sets.length === 1 ? 'it' : 'them'} in to yeet, with ${fleet.key ? 'your yeet API key' : 'a yeet API key, which you have not given yet'}.`
 			: '';
 		const moving = moves.length
 			? ` It moves ${named(moves.map((machine) => machine.name))} to pfw ${fleet.version}, which restarts ${moves.length === 1 ? 'its firewall' : 'their firewalls'}: unfiltered for some seconds.`
 			: '';
+		const none = bare.length ? ` ${named(bare)} ${bare.length === 1 ? 'has' : 'have'} no policy, so nothing is checked there.` : '';
 		confirm({
-			title: `Deploy to ${config.limit.trim() || 'every machine'}?`,
+			title: `Deploy to ${some || fleet.machines.length === 1 ? named(within.map((machine) => machine.name)) : `all ${fleet.machines.length} machines`}?`,
 			description:
 				(fleet.changed.length
-					? `A deploy sends what is committed. ${fleet.changed.length} changed files are not, and will not be deployed.`
-					: 'The canaries first, then every other machine a quarter at a time. A change that enforces is on trial, and undone if a health check fails.') + setup +
+					? `${fleet.changed.length} changed ${fleet.changed.length === 1 ? 'file is' : 'files are'} not committed, and will not be deployed.`
+					: 'It stops at the first machine that fails. A change to a firewall that enforces is undone if the machine fails its checks.') + none + setup +
 				moving,
 			action: 'Deploy',
 			run: () => config.run('deploy', config.limit.trim(), config.adopt)
@@ -93,102 +114,108 @@
 
 </script>
 
-<Card.Root class="min-w-0">
-	<Card.Header>
-		<Card.Title>Not committed</Card.Title>
-		<Card.Description>Every change made here is written to the fleet's files as it is made. A deploy sends what is committed, so commit first.</Card.Description>
-	</Card.Header>
-	<Card.Content class="grid gap-3">
-		{#if fleet.changed.length}
-			<div class="flex flex-wrap gap-1.5">
+{#if fleet.changed.length}
+	<Card.Root class="min-w-0">
+		<Card.Header>
+			<Card.Title>1. Review and commit</Card.Title>
+			<Card.Description>Only committed changes are deployed.</Card.Description>
+		</Card.Header>
+		<Card.Content class="grid grid-cols-[minmax(0,1fr)] gap-4">
+			<ul class="grid gap-1 text-sm">
 				{#each fleet.changed as change (change.file)}
-					<Badge variant="secondary" class="font-mono">{change.how === '??' ? 'new' : change.how} {change.file}</Badge>
+					<li class="flex items-baseline gap-3"><span class="text-muted-foreground w-16 shrink-0 text-xs">{FILE[change.how] ?? change.how}</span><span class="font-mono text-xs">{change.file}</span></li>
 				{/each}
-			</div>
+			</ul>
 			{#if diff}
-				<pre class="bg-muted/50 max-h-96 overflow-auto rounded-lg border p-3 font-mono text-xs leading-relaxed">{#each diff.split('\n') as line, at (at)}<span class={tone(line)}>{line}
+				<details class="min-w-0 text-sm">
+					<summary class="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Show the changes</summary>
+					<pre class="bg-muted/50 mt-2 max-h-96 overflow-auto rounded-lg border p-3 font-mono text-xs leading-relaxed">{#each diff.split('\n') as line, at (at)}<span class={tone(line)}>{line}
 </span>{/each}</pre>
+				</details>
 			{/if}
-			<form class="flex flex-wrap gap-2" onsubmit={(event) => (event.preventDefault(), commit())}>
-				<Input class="min-w-64 flex-1 font-mono" aria-label="What the commit says" bind:value={message} />
+			<form class="flex flex-wrap items-end gap-3" onsubmit={(event) => (event.preventDefault(), commit())}>
+				<Field class="min-w-64 flex-1" label="Commit message" id="message"><Input id="message" bind:value={message} /></Field>
 				<Button type="submit" disabled={config.busy}>Commit</Button>
 			</form>
-		{:else}
-			<p class="text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm">
-				Nothing: the files are as committed{fleet.commit ? `, at ${fleet.commit}` : ''}.
-			</p>
-		{/if}
-	</Card.Content>
-</Card.Root>
+		</Card.Content>
+	</Card.Root>
+{:else}
+	<p class="text-muted-foreground flex items-center gap-2 text-sm"><CheckIcon class="text-good size-4" />Everything is committed{fleet.commit ? `, at ${fleet.commit.split(' ')[0]}` : ''}.</p>
+{/if}
 
 <Card.Root class="min-w-0">
 	<Card.Header>
-		<Card.Title>Plan and deploy</Card.Title>
-		<Card.Description>A plan says what a deploy would change and changes nothing. Both are run with Ansible, from this fleet's directory, on the machine that serves this page.</Card.Description>
+		<Card.Title>{fleet.changed.length ? '2. Deploy' : 'Deploy'}</Card.Title>
+		<Card.Description>Makes the machines match the settings. A plan shows what would change, and changes nothing.</Card.Description>
 	</Card.Header>
-	<Card.Content class="grid gap-3">
+	<Card.Content class="grid grid-cols-[minmax(0,1fr)] gap-6">
 		{#if !fleet.ansible}
 			<Alert.Root>
 				<TriangleAlertIcon />
-				<Alert.Title>Ansible is not installed on the machine that serves this page</Alert.Title>
+				<Alert.Title>A deploy needs Ansible, which is not installed on the machine this page runs on</Alert.Title>
 				<Alert.Description><code>sudo apt install ansible-core</code>, or <code>pipx install ansible-core</code>.</Alert.Description>
 			</Alert.Root>
 		{/if}
-		<div class="grid gap-1.5">
-			<div class="flex flex-wrap items-center gap-2">
-				<Input class="min-w-64 flex-1 font-mono" list="limits" placeholder="every machine" aria-label="Which machines: hosts, groups or tags, with commas" bind:value={config.limit} />
-				<datalist id="limits">
-					{#each places as place (place.name)}<option value={place.name}>{place.count} machines</option>{/each}
-					{#each fleet.machines as machine (machine.name)}<option value={machine.name}></option>{/each}
-				</datalist>
-				<Button variant="outline" disabled={!fleet.ansible || !!config.running} onclick={() => config.run('plan', config.limit.trim(), config.adopt)}>
+
+		{#if fleet.machines.length === 0}
+			<p class="text-muted-foreground text-sm">There are no machines to deploy to yet. Add one under Machines.</p>
+		{:else}
+			{#if fleet.machines.length === 1}
+				<p class="text-sm"><span class="font-medium">Deploy to</span> {fleet.machines[0].name}</p>
+			{:else}
+				<MachinePicker {fleet} bind:limit={config.limit} bind:some />
+			{/if}
+
+			<!-- The key matters when a machine has no pfw: it is out of the way until then. -->
+			{#if fleet.key}
+				<p class="flex flex-wrap items-center gap-2 text-sm">
+					<CheckIcon class="text-good size-4" />Your yeet API key is ready for machines that need pfw installed.
+					<Button size="sm" variant="outline" disabled={config.busy} onclick={forget}>Forget it</Button>
+				</p>
+			{:else if unset.length}
+				<form class="bg-caution/10 border-caution/40 grid gap-3 rounded-lg border p-4" onsubmit={keyed}>
+					<Field
+						label="yeet API key"
+						id="key"
+						help="{named(unset)} {unset.length === 1 ? 'needs' : 'need'} pfw installed or logged in to yeet. The deploy does it with this key. It is kept in memory until pfw webconfig stops, and never written to a file."
+					>
+						<div class="flex flex-wrap gap-2">
+							<Input id="key" class="w-80 font-mono" type="password" autocomplete="off" bind:value={key} />
+							<Button type="submit" disabled={config.busy || !key.trim()}>Use this key</Button>
+						</div>
+					</Field>
+				</form>
+			{/if}
+
+			{#if bare.length}
+				<div class="bg-caution/10 border-caution/50 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+					<span>{bare.length === 1 ? 'The group' : 'The groups'} <span class="font-medium">{named(bare)}</span> {bare.length === 1 ? 'has' : 'have'} no policy. pfw will run there and check nothing.</span>
+					<Button class="ml-auto" size="sm" variant="outline" onclick={() => config.openGroup(bare[0])}>Choose a policy</Button>
+				</div>
+			{/if}
+			{#if foreign.length || config.adopt}
+				<label class="bg-caution/10 border-caution/40 flex items-start gap-3 rounded-lg border p-4 text-sm">
+					<input class="mt-0.5" type="checkbox" bind:checked={config.adopt} />
+					<span class="grid gap-0.5">
+						<span class="font-medium">Take over machines that belong to another fleet</span>
+						<span class="text-muted-foreground">
+							{#if foreign.length}{named(foreign.map((machine) => machine.name))} {foreign.length === 1 ? 'was' : 'were'} last deployed by another fleet. Without this, a deploy stops there.{:else}Without this, a deploy stops at such a machine.{/if}
+						</span>
+					</span>
+				</label>
+			{/if}
+
+			<div class="flex flex-wrap items-center gap-3">
+				<Button variant={fleet.changed.length ? 'outline' : 'default'} disabled={!fleet.ansible || !!config.running || nowhere} onclick={deploy}>{config.running === 'deploy' ? 'Deploying…' : 'Deploy'}</Button>
+				<Button variant="outline" disabled={!fleet.ansible || !!config.running || nowhere} onclick={() => config.run('plan', config.limit.trim(), config.adopt)}>
 					{config.running === 'plan' ? 'Planning…' : 'Plan'}
 				</Button>
-				<Button disabled={!fleet.ansible || !!config.running} onclick={deploy}>{config.running === 'deploy' ? 'Deploying…' : 'Deploy'}</Button>
+				{#if nowhere}<span class="text-muted-foreground text-xs">Choose at least one machine.</span>{/if}
 			</div>
-			<label class="flex items-center gap-2 text-sm" title="A deploy stops at a machine marked as another fleet's. Ticked, it marks the machine as this fleet's and goes on.">
-				<input type="checkbox" bind:checked={config.adopt} />
-				Take over machines that belong to another fleet
-			</label>
-			<div class="flex flex-wrap items-center gap-1 text-xs">
-				<span class="text-muted-foreground mr-1">{limited} of {fleet.machines.length} {fleet.machines.length === 1 ? 'machine' : 'machines'}:</span>
-				<button type="button" class="rounded-full border px-2 py-0.5 {config.limit.trim() ? 'text-muted-foreground hover:text-foreground' : 'bg-muted border-foreground/40'}" onclick={() => (config.limit = '')}>every machine</button>
-				{#each places.slice(0, 12) as place (place.name)}
-					<button
-						type="button"
-						class="rounded-full border px-2 py-0.5 font-mono {config.limit.trim() === place.name ? 'bg-muted border-foreground/40' : 'text-muted-foreground hover:text-foreground'}"
-						onclick={() => (config.limit = place.name)}>{place.name} <span class="font-sans tabular-nums">{place.count}</span></button
-					>
-				{/each}
-			</div>
-		</div>
+		{/if}
 
-		<!-- The key matters when a machine has no pfw: it is out of the way until then. -->
-		<details class="rounded-lg border px-3 py-2" open={unset.length > 0 && !fleet.key}>
-			<summary class="cursor-pointer text-sm">
-				<span class="font-medium">yeet API key</span>
-				<span class="text-muted-foreground ml-2 text-xs">
-					{#if fleet.key}held by the server{:else if unset.length}{unset.length} {unset.length === 1 ? 'machine needs' : 'machines need'} it to be set up: {unset.slice(0, 4).join(', ')}{unset.length > 4 ? '…' : ''}{:else}no machine asked needs it{/if}
-				</span>
-			</summary>
-			<form class="grid gap-1.5 pt-2" onsubmit={keyed}>
-				<div class="flex flex-wrap items-center gap-2">
-					{#if fleet.key}
-						<span class="bg-good/15 rounded-md px-2.5 py-1.5 text-sm">The server holds a key</span>
-						<Button type="button" variant="ghost" disabled={config.busy} onclick={forget}>Forget it</Button>
-					{:else}
-						<Input id="key" class="w-80 font-mono" type="password" autocomplete="off" aria-label="yeet API key" placeholder="for machines with no pfw yet" bind:value={key} />
-						<Button type="submit" variant="outline" disabled={config.busy || !key.trim()}>Hold it</Button>
-					{/if}
-				</div>
-				<p class="text-muted-foreground max-w-prose text-xs">
-					A deploy installs pfw on a machine that has none, and logs it in to yeet, with this key. It is kept in the server's memory until the server stops: in
-					no file, and not in the fleet.
-				</p>
-			</form>
-		</details>
 		{#if config.output}
-			<RunView output={config.output} running={config.running} />
+			<div class="border-t pt-6"><RunView output={config.output} running={config.running} /></div>
 		{/if}
 	</Card.Content>
 </Card.Root>
