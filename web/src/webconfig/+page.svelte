@@ -15,7 +15,7 @@
 	// The work, in the order it is done, and then what is set up once.
 	const TABS = [
 		['machines', 'Machines'],
-		['groups', 'Groups'],
+		['groups', 'Policies'],
 		['deploy', 'Deploy'],
 		['settings', 'Settings']
 	] as const;
@@ -87,9 +87,4 @@
 	{:else}
 		<Deploy {fleet} />
 	{/if}
-
-	<!-- Every policy there is to choose, for the fields that take one. -->
-	<datalist id="policies">
-		{#each fleet?.policies ?? [] as policy (policy.name)}<option value={policy.name}>{policy.description}</option>{/each}
-	</datalist>
 </main>

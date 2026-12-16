@@ -285,6 +285,7 @@ sudo -n true 2>/dev/null && echo sudo || echo no-sudo`;
 // Its first line also says which pfw it is, which a deploy may move it from.
 const STATUS = `if said=$(pfw --json status 2>/dev/null); then echo "status $(pfw --version 2>/dev/null | awk '{ print $NF }')"; printf '%s\\n' "$said"; else ${PROBE}
 fi`;
+const INTERFACES = String.raw`echo "route $(ip -o route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)"; ls /sys/class/net`;
 async function ssh(name, script) {
 	const machine = (await fleetNow()).machines.find((each) => each.name === name) ?? refuse(`${name} is not a machine of this fleet`);
 	const { user, host, port } = reach(machine.where);
@@ -414,6 +415,15 @@ const routes = {
 		};
 	},
 
+	// The interfaces a machine has, and which one its default route uses: what
+	// there is to choose from. A container's own ends of things are left out.
+	'GET /api/interfaces': async ({ query }) => {
+		const asked = await ssh(word(query.get('name'), "the machine's name"), INTERFACES);
+		const [route, ...names] = asked.out.trim().split('\n');
+		if (asked.code !== 0 || !route?.startsWith('route ')) refuse('the machine did not say which interfaces it has');
+		return { main: route.slice('route '.length).trim(), names: names.filter((name) => name && name !== 'lo' && !/^(veth|cali|lxc)/.test(name)) };
+	},
+
 	'GET /api/probe': async ({ query }) => probe(word(query.get('name'), "the machine's name")),
 	'GET /api/status': async ({ query }) => status(word(query.get('name'), "the machine's name")),
 	'POST /api/key': async ({ body }) => {
@@ -446,6 +456,11 @@ const routes = {
 		if (body.user) args.push('--user', word(body.user, 'the user'));
 		if (body.scan === false) args.push('--no-scan');
 		return { said: (await must(pfw(args))).out.trim() };
+	},
+	// The interfaces of one machine, over its group's; none is as the group says.
+	'POST /api/hosts/interfaces': async ({ body }) => {
+		const names = String(body.interfaces ?? '').split(/\s+/).filter(Boolean).map((name) => word(name, 'an interface'));
+		return { said: (await must(pfw(['hosts', 'interfaces', word(body.name, "the machine's name"), ...(names.length ? names : ['-'])]))).out.trim() };
 	},
 	'POST /api/hosts/rm': async ({ body }) => ({ said: (await must(pfw(['hosts', 'rm', word(body.name, "the machine's name")]))).out.trim() }),
 	'POST /api/hosts/tag': async ({ body }) => {
