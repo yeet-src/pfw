@@ -9,6 +9,7 @@
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
 	import XIcon from '@lucide/svelte/icons/x';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import OwnerAlert from '#lib/components/webconfig/OwnerAlert.svelte';
 	import LoginAlert from '#lib/components/webconfig/LoginAlert.svelte';
 	import GroupField from '#lib/components/webconfig/GroupField.svelte';
 	import Field from '#lib/components/webconfig/Field.svelte';
@@ -16,7 +17,7 @@
 	import { config, groupWrong, hasPolicy, selectField, type Fleet, type Machine, type Probe } from '#lib/webconfig/config.svelte.js';
 	import { confirm } from '#lib/confirm.svelte.js';
 	import { differences, wanted, type Difference } from '#lib/webconfig/drift.js';
-	import { live } from '#lib/webconfig/live.svelte.js';
+	import { live, otherFleet } from '#lib/webconfig/live.svelte.js';
 
 	let { fleet }: { fleet: Fleet } = $props();
 
@@ -56,14 +57,14 @@
 	const rows = $derived(
 		fleet.machines.map((machine): Row => {
 			const seen = live.seen[machine.name];
-			const owner = seen?.status?.fleet;
-			if (owner && fleet.id && owner.id !== fleet.id) {
+			if (otherFleet(fleet, machine)) {
+				const taken = config.claim.includes(machine.name);
 				return {
 					machine,
 					is: 'attention',
-					label: 'belongs to another fleet',
-					about: `It was last deployed by ${owner.name ? `the fleet “${owner.name}”` : 'another fleet'}${owner.origin ? ` (${owner.origin})` : ''}. A deploy from here stops at it, unless you choose to take it over under Deploy.`,
-					tone: 'bg-destructive',
+					label: taken ? 'claimed at the next deploy' : 'belongs to another fleet',
+					about: '',
+					tone: taken ? 'bg-caution' : 'bg-destructive',
 					differs: []
 				};
 			}
@@ -172,6 +173,9 @@
 		{ id: 'tailnet', label: 'From Tailscale' },
 		{ id: 'one', label: 'By address' }
 	] as const;
+	// More of another fleet's than are listed above the machines: each is asked
+	// about in its own row too.
+	const crowded = $derived(fleet.machines.filter((machine) => otherFleet(fleet, machine)).length > 5);
 	// Finding and narrowing are for a list too long to read at once.
 	const long = $derived(fleet.machines.length > 6);
 	// Added since the page was opened. Each is asked at once whether it lets a
@@ -244,6 +248,7 @@
 		{/if}
 
 		<LoginAlert machines={fleet.machines} added={fresh} />
+		<OwnerAlert {fleet} />
 
 		<!-- Finding, narrowing, and what is done to the ones ticked. -->
 		{#if long || chosen.length}
@@ -339,6 +344,9 @@
 									<td></td>
 									<td colspan={6} class="py-3 pr-3">
 										<div class="grid max-w-3xl gap-4 whitespace-normal">
+											{#if crowded && otherFleet(fleet, machine)}
+												<OwnerAlert fleet={{ ...fleet, machines: [machine] }} />
+											{/if}
 											{#if row.is === 'differs'}
 												<div class="grid gap-2">
 													<p>This machine does not run what its settings say. Either it was changed by hand, or the settings changed and are not deployed yet.</p>

@@ -347,7 +347,7 @@ group's file, or put back with a deploy.
 
 | tab | what it does |
 |---|---|
-| Machines | each machine, its policy, its mode, and whether it runs what its files say; add machines from AWS, from Tailscale or by address; try another user where SSH refuses the login; tag, untag, remove |
+| Machines | each machine, its policy, its mode, and whether it runs what its files say; add machines from AWS, from Tailscale or by address; try another user where SSH refuses the login; claim a machine of another fleet's for this one, at the next deploy; tag, untag, remove |
 | Policies | for each group or tag: the policy it runs, chosen from a list that can be searched, with its knobs, and shadow mode or enforce. Folded below, with what each is set to: more policies (the ones run first, and the routes), the safety checks (the trial, the health URLs and commands), the interfaces, network card changes, and the census |
 | Deploy | what is not committed, as a diff; commit it; the yeet key, when a machine has no pfw or is not logged in; the plan and the deploy, with Ansible: each machine and what changed on it or why it failed, read from what Ansible prints, which is a click away |
 | Settings | what is set up once: the remotes; GitHub (the repository, how the workflows reach the machines, the deploy key as a secret, the environment production); the machine that serves the control page, and immutable mode; and the tools this page uses |

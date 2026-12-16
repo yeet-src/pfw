@@ -341,7 +341,7 @@ function follow(run, response, from = 0) {
 	run.pages.add(response);
 	response.on('close', () => run.pages.delete(response));
 }
-function ansible(kind, limit, response, adopt) {
+function ansible(kind, limit, response, claim) {
 	if (running) refuse(`a ${running.kind} is running already`);
 	// pfw runs its own playbooks on the fleet, at the version the fleet
 	// uses: this server holds no copy of them, and nor does the fleet.
@@ -350,8 +350,9 @@ function ansible(kind, limit, response, adopt) {
 		if (!/^[A-Za-z0-9_.,:!&*-]+$/.test(limit) || limit.startsWith('-')) refuse('a limit is hosts, groups or tags, with commas between');
 		args.push('--limit', limit);
 	}
-	// Machines another fleet deploys to are taken over, for this one run.
-	if (adopt) args.push('--adopt');
+	// The machines of another fleet's chosen to be claimed, for this one
+	// run: any other is still stopped at.
+	if (claim.length) args.push(`--claim=${claim.map((name) => word(name, 'a machine')).join(',')}`);
 	const child = spawn(PFW, args, { cwd: FLEET, env: { ...process.env, ANSIBLE_NOCOWS: '1', ANSIBLE_FORCE_COLOR: '0', PYTHONUNBUFFERED: '1', YEET_API_KEY: yeetKey } });
 	running = { kind, child };
 	const run = (last = { kind, output: `$ pfw ${args.slice(3).join(' ')}\n\n`, done: false, pages: new Set() });
@@ -565,7 +566,7 @@ const routes = {
 	},
 	'POST /api/run': async ({ body, response }) => {
 		if (body.kind !== 'plan' && body.kind !== 'deploy') refuse('a run is a plan or a deploy');
-		ansible(body.kind, String(body.limit ?? '').trim(), response, body.adopt === true);
+		ansible(body.kind, String(body.limit ?? '').trim(), response, Array.isArray(body.claim) ? body.claim : []);
 		return null;
 	}
 };

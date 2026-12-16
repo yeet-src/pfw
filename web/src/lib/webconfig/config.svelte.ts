@@ -97,8 +97,9 @@ class Config {
 	limit = $state('');
 	/** The group whose settings are open. */
 	group = $state('');
-	/** A deploy takes over machines that belong to another fleet. */
-	adopt = $state(false);
+	/** The machines of another fleet's that the next deploy claims for this one. Held
+	 *  here until it has, and written nowhere: it is for the one deploy. */
+	claim = $state<string[]>([]);
 
 	/** Opens a group's settings, from wherever it is named. */
 	openGroup(name: string) {
@@ -151,14 +152,14 @@ class Config {
 	}
 
 	/** A plan or a deploy, its output kept as Ansible prints it. */
-	async run(kind: 'plan' | 'deploy', limit: string, adopt = false) {
+	async run(kind: 'plan' | 'deploy', limit: string) {
 		this.output = '';
 		this.running = kind;
 		try {
 			const response = await fetch('/api/run', {
 				method: 'POST',
 				headers: { 'x-pfw-token': this.#token, 'content-type': 'application/json' },
-				body: JSON.stringify({ kind, limit, adopt })
+				body: JSON.stringify({ kind, limit, claim: this.claim })
 			});
 			if (!response.ok) throw new Error((await response.json()).error);
 			await this.#read(response).catch(() => {});

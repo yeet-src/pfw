@@ -11,7 +11,7 @@
 	import { wanted } from '#lib/webconfig/drift.js';
 	import { config, hasPolicy, type Fleet } from '#lib/webconfig/config.svelte.js';
 	import { confirm } from '#lib/confirm.svelte.js';
-	import { live } from '#lib/webconfig/live.svelte.js';
+	import { live, otherFleet } from '#lib/webconfig/live.svelte.js';
 
 	let { fleet }: { fleet: Fleet } = $props();
 
@@ -41,13 +41,11 @@
 	});
 	const nowhere = $derived(some && within.length === 0);
 
-	// Machines another fleet deployed to: the only ones taking over is about.
-	const foreign = $derived(
-		within.filter((machine) => {
-			const owner = live.seen[machine.name]?.status?.fleet;
-			return !!owner && !!fleet.id && owner.id !== fleet.id;
-		})
-	);
+	// Machines of another fleet's: the ones chosen, under Machines, to be claimed
+	// for this one, and the ones a deploy stops at.
+	const foreign = $derived(within.filter((machine) => otherFleet(fleet, machine)));
+	const claiming = $derived(foreign.filter((machine) => config.claim.includes(machine.name)).map((machine) => machine.name));
+	const stops = $derived(foreign.filter((machine) => !config.claim.includes(machine.name)).map((machine) => machine.name));
 	// Groups in it that have no policy: a deploy goes through, and pfw then
 	// checks nothing there, which nobody means.
 	const bare = $derived([...new Set(within.filter((machine) => !hasPolicy(wanted(fleet, machine))).map((machine) => machine.group))]);
@@ -100,15 +98,17 @@
 			? ` It moves ${named(moves.map((machine) => machine.name))} to pfw ${fleet.version}, which restarts ${moves.length === 1 ? 'its firewall' : 'their firewalls'}: unfiltered for some seconds.`
 			: '';
 		const none = bare.length ? ` ${named(bare)} ${bare.length === 1 ? 'has' : 'have'} no policy, so nothing is checked there.` : '';
+		const over = claiming.length ? ` It claims ${named(claiming)} from another fleet.` : '';
+		const stop = stops.length ? ` It stops at ${named(stops)}, which ${stops.length === 1 ? 'belongs' : 'belong'} to another fleet.` : '';
 		confirm({
 			title: `Deploy to ${some || fleet.machines.length === 1 ? named(within.map((machine) => machine.name)) : `all ${fleet.machines.length} machines`}?`,
 			description:
 				(fleet.changed.length
 					? `${fleet.changed.length} changed ${fleet.changed.length === 1 ? 'file is' : 'files are'} not committed, and will not be deployed.`
-					: 'It stops at the first machine that fails. A change to a firewall that enforces is undone if the machine fails its checks.') + none + setup +
+					: 'It stops at the first machine that fails. A change to a firewall that enforces is undone if the machine fails its checks.') + none + over + stop + setup +
 				moving,
 			action: 'Deploy',
-			run: () => config.run('deploy', config.limit.trim(), config.adopt)
+			run: () => config.run('deploy', config.limit.trim())
 		});
 	}
 
@@ -193,21 +193,19 @@
 					<Button class="ml-auto" size="sm" variant="outline" onclick={() => config.openGroup(bare[0])}>Choose a policy</Button>
 				</div>
 			{/if}
-			{#if foreign.length || config.adopt}
-				<label class="bg-caution/10 border-caution/40 flex items-start gap-3 rounded-lg border p-4 text-sm">
-					<input class="mt-0.5" type="checkbox" bind:checked={config.adopt} />
-					<span class="grid gap-0.5">
-						<span class="font-medium">Take over machines that belong to another fleet</span>
-						<span class="text-muted-foreground">
-							{#if foreign.length}{named(foreign.map((machine) => machine.name))} {foreign.length === 1 ? 'was' : 'were'} last deployed by another fleet. Without this, a deploy stops there.{:else}Without this, a deploy stops at such a machine.{/if}
-						</span>
-					</span>
-				</label>
+			{#if claiming.length}
+				<p class="text-sm">Claims <span class="font-medium">{named(claiming)}</span> from another fleet.</p>
+			{/if}
+			{#if stops.length}
+				<div class="bg-caution/10 border-caution/50 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+					<span><span class="font-medium">{named(stops)}</span> {stops.length === 1 ? 'belongs' : 'belong'} to another fleet. A deploy stops there unless you claim {stops.length === 1 ? 'it' : 'them'} for this fleet.</span>
+					<Button class="ml-auto" size="sm" variant="outline" onclick={() => (config.tab = 'machines')}>Go to Machines</Button>
+				</div>
 			{/if}
 
 			<div class="flex flex-wrap items-center gap-3">
 				<Button variant={fleet.changed.length ? 'outline' : 'default'} disabled={!fleet.ansible || !!config.running || nowhere} onclick={deploy}>{config.running === 'deploy' ? 'Deploying…' : 'Deploy'}</Button>
-				<Button variant="outline" disabled={!fleet.ansible || !!config.running || nowhere} onclick={() => config.run('plan', config.limit.trim(), config.adopt)}>
+				<Button variant="outline" disabled={!fleet.ansible || !!config.running || nowhere} onclick={() => config.run('plan', config.limit.trim())}>
 					{config.running === 'plan' ? 'Planning…' : 'Plan'}
 				</Button>
 				{#if nowhere}<span class="text-muted-foreground text-xs">Choose at least one machine.</span>{/if}
