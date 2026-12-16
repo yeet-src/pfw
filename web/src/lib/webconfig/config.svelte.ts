@@ -61,6 +61,18 @@ export type Fleet = {
 /** How ready a machine is for a deploy, asked of it over SSH. */
 export type Probe = { state: 'ready' | 'none' | 'logged-out' | 'down' | 'no-login' | 'host-key' | 'unreachable'; sudo?: boolean; why?: string };
 
+/** Whether a group's settings put any policy in place: with none, pfw runs and checks nothing. */
+export const hasPolicy = (group?: Group) => !!group && !!(group.default || group.first.length || group.routes.length);
+
+/** Why a new group cannot have this name, or nothing when it can. */
+export function groupWrong(name: string) {
+	if (!name) return 'Type a name for the new group.';
+	if (/^[0-9]/.test(name)) return 'A group name cannot start with a number.';
+	if (/[^A-Za-z0-9_]/.test(name)) return 'A group name can only have letters, numbers and underscores.';
+	if (['all', 'ungrouped'].includes(name)) return `${name} is a name Ansible keeps for itself.`;
+	return '';
+}
+
 /** A native select, drawn as the page's other fields are. */
 export const selectField =
 	'border-input bg-background focus-visible:ring-ring/50 select-field h-9 rounded-md border pl-2.5 pr-8 text-sm shadow-xs outline-none focus-visible:ring-3 dark:bg-input/30';
@@ -83,8 +95,16 @@ class Config {
 	/** Which menu is open, and the machines a plan or a deploy is limited to. */
 	tab = $state<'machines' | 'groups' | 'deploy' | 'settings'>('machines');
 	limit = $state('');
+	/** The group whose settings are open. */
+	group = $state('');
 	/** A deploy takes over machines that belong to another fleet. */
 	adopt = $state(false);
+
+	/** Opens a group's settings, from wherever it is named. */
+	openGroup(name: string) {
+		this.group = name;
+		this.tab = 'groups';
+	}
 
 	/** The token is the end of the address `pfw webconfig` printed. */
 	start() {
