@@ -141,6 +141,15 @@
 }
 
 @layer base {
+	/* Tailwind leaves a button the arrow. What can be clicked says so. */
+	button:not(:disabled),
+	[role='button']:not([aria-disabled='true']),
+	select:not(:disabled),
+	summary,
+	input:is([type='checkbox'], [type='radio']):not(:disabled),
+	label:has(input:is([type='checkbox'], [type='radio']):not(:disabled)) {
+		cursor: pointer;
+	}
 	* {
 		@apply border-border outline-ring/50;
 	}
