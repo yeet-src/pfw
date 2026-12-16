@@ -349,10 +349,8 @@ group's file, or put back with a deploy.
 |---|---|
 | Machines | add one, add any of the tailnet's or of AWS's running instances from a list of them, tag, untag, remove; and whether each runs what its files say |
 | Groups | for each group or tag: enforce or shadow mode, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census |
-| Remotes | the other repositories of policies, and the commit each is pinned to |
-| GitHub | the repository; how the workflows reach the machines: a runner of GitHub's that joins your tailnet for the job, a runner of yours, or SSH from the internet; the deploy key as a secret; and the environment production |
-| Control page | the machine of the fleet that serves the control page, how to open it, and immutable mode |
-| Commit and deploy | what is not committed, as a diff; commit it; the yeet key a deploy sets up a machine that has no pfw with; the plan and the deploy, with Ansible: each machine and what changed on it or why it failed, read from what Ansible prints, which is a click away |
+| Deploy | what is not committed, as a diff; commit it; the yeet key a deploy sets up a machine that has no pfw with; the plan and the deploy, with Ansible: each machine and what changed on it or why it failed, read from what Ansible prints, which is a click away |
+| Settings | what is set up once: the remotes; GitHub (the repository, how the workflows reach the machines, the deploy key as a secret, the environment production); the machine that serves the control page, and immutable mode; and the tools this page uses |
 
 It writes the fleet's files as the menus do, through `pfw fleet` and
 `pfw hosts`, so `git diff` shows what the page did and the two can be used
@@ -360,8 +358,8 @@ on the same fleet.
 
 The lists of machines come from the `tailscale` and `aws` commands on the
 machine that serves the page, with the access they have there. What the
-GitHub tab does on GitHub it does with the `gh` command there, as the
-account `gh` is logged in to, which the tab names before anything is sent.
+GitHub settings do on GitHub is done with the `gh` command there, as the
+account `gh` is logged in to, which the page names before anything is sent.
 
 **Whoever opens the page can deploy to every machine.** It listens on
 `127.0.0.1:7778` unless `--listen` names another address, and the address

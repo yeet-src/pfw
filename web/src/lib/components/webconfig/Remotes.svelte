@@ -20,17 +20,17 @@
 	<Card.Header>
 		<Card.Title>Remotes</Card.Title>
 		<Card.Description>
-			The other repositories policies come from, used as <code>REMOTE:PATH</code> wherever a policy goes. Pin each to a commit or a tag you have read: a branch
-			moves, and then two machines deployed a day apart run different rules.
+			Other git repositories to take policies from. Pin each to a commit or tag, so every machine gets the same rules. A policy from one is named
+			<code>REMOTE:PATH</code>.
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="grid gap-4">
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
-					<Table.Head class="w-40">Name</Table.Head>
+					<Table.Head class="w-32">Name</Table.Head>
 					<Table.Head>URL</Table.Head>
-					<Table.Head class="w-56">Pinned to</Table.Head>
+					<Table.Head class="w-36">Pinned to</Table.Head>
 					<Table.Head></Table.Head>
 				</Table.Row>
 			</Table.Header>
@@ -38,12 +38,12 @@
 				{#each listed as remote, at (at)}
 					<Table.Row>
 						<Table.Cell><Input class="font-mono" placeholder="name" bind:value={remote.name} /></Table.Cell>
-						<Table.Cell><Input class="font-mono" placeholder="anything git clone takes" bind:value={remote.url} /></Table.Cell>
+						<Table.Cell><Input class="font-mono" placeholder="https://github.com/acme/rules.git" bind:value={remote.url} /></Table.Cell>
 						<Table.Cell><Input class="font-mono" placeholder="a commit or a tag" bind:value={remote.ref} /></Table.Cell>
-						<Table.Cell class="text-right"><Button size="sm" variant="ghost" onclick={() => listed.splice(at, 1)}>Remove</Button></Table.Cell>
+						<Table.Cell class="text-right"><Button size="sm" variant="outline" onclick={() => listed.splice(at, 1)}>Remove</Button></Table.Cell>
 					</Table.Row>
 				{:else}
-					<Table.Row><Table.Cell colspan={4} class="text-muted-foreground text-center">No remotes: every policy is the fleet's own, under policies/.</Table.Cell></Table.Row>
+					<Table.Row><Table.Cell colspan={4} class="text-muted-foreground text-center">No remotes. Every policy is the fleet's own, from its policies/ directory.</Table.Cell></Table.Row>
 				{/each}
 			</Table.Body>
 		</Table.Root>

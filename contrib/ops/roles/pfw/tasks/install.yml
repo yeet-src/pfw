@@ -35,7 +35,7 @@
 
 - name: Stop where pfw is to be set up and there is no key to do it with
   ansible.builtin.fail:
-    msg: "{{ inventory_hostname }} {{ 'has no pfw' if pfw_there.stdout == 'none' else 'is not logged in to yeet' }}, and there is no key to set it up with: give the deploy YEET_API_KEY (the page asks for it under Commit and deploy), or run the installer on the machine: curl -fsSL {{ pfw_installer }} | sh"
+    msg: "{{ inventory_hostname }} {{ 'has no pfw' if pfw_there.stdout == 'none' else 'is not logged in to yeet' }}, and there is no key to set it up with: give the deploy YEET_API_KEY (the page asks for it under Deploy), or run the installer on the machine: curl -fsSL {{ pfw_installer }} | sh"
   when: pfw_there.stdout != 'ready' and (lookup('env', 'YEET_API_KEY') | length == 0)
 
 # The installer needs git, to clone the policies, and fitting an interface
