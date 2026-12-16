@@ -2603,20 +2603,61 @@ aws_held() {
 	done
 }
 
+# The running instances of one region, $2 or the aws command's own, with the tag
+# $1: id, Name, public and private address.
+aws_running() {
+	aws ec2 describe-instances ${2:+--region "$2"} \
+		--filters Name=instance-state-name,Values=running ${1:+"Name=tag:${1%%=*},Values=${1#*=}"} \
+		--query 'Reservations[].Instances[].[InstanceId, Tags[?Key==`Name`]|[0].Value, PublicIpAddress, PrivateIpAddress]' \
+		--output text
+}
+
+# The same for every region the account has, asked at once, and the region
+# after each. A region that refuses is left out and said to be, in the file
+# $AWS_MISSED names: an account can be kept to some of them.
+aws_everywhere() {
+	regions=$(aws ec2 describe-regions --query 'Regions[].RegionName' --output text 2>/dev/null) ||
+		regions=$(aws ec2 describe-regions --region us-east-1 --query 'Regions[].RegionName' --output text 2>&1) ||
+		die "aws did not list the regions: $(printf '%s\n' "$regions" | tail -n 1). --region REGION asks one"
+	answers=$(mktemp -d)
+	for where in $regions; do
+		{ aws_running "$1" "$where" >"$answers/$where" 2>"$answers/$where.why" || : >"$answers/$where.refused"; } &
+	done
+	wait
+	answered=''
+	for where in $regions; do
+		if [ -e "$answers/$where.refused" ]; then
+			printf '%s\n' "$where" >>"${AWS_MISSED:-/dev/null}"
+			why=$(tail -n 1 "$answers/$where.why")
+		else
+			answered=1
+			sed "/./s/\$/$TAB$where/" "$answers/$where"
+		fi
+	done
+	rm -rf "$answers"
+	[ -n "$answered" ] || die "aws did not list the instances of any region: ${why:-}"
+}
+# What was left out of the list, in words.
+aws_missed() {
+	[ ! -s "$AWS_MISSED" ] || caution "aws did not answer for $(tr '\n' ' ' <"$AWS_MISSED" | sed 's/ $//; s/ /, /g'): what runs there is not listed"
+	rm -f "$AWS_MISSED"
+}
+
 # The running EC2 instances, by Name tag, at the public address unless told:
-# NAME, address, id, and the private address. One the fleet holds has its name
-# there. A Name is no instance's own: several that share one, or one that a
+# NAME, address, id, the private address, and the region when one was said.
+# One the fleet holds has its name there. A Name is no instance's own: several that share one, or one that a
 # host already has, are told apart by the end of their ids.
 found_aws() {
 	command -v aws >/dev/null 2>&1 || die "the aws command is not installed here"
-	listed=$(aws ec2 describe-instances ${2:+--region "$2"} \
-		--filters Name=instance-state-name,Values=running ${1:+"Name=tag:${1%%=*},Values=${1#*=}"} \
-		--query 'Reservations[].Instances[].[InstanceId, Tags[?Key==`Name`]|[0].Value, PublicIpAddress, PrivateIpAddress]' \
-		--output text 2>&1) || die "aws did not list the instances: $(printf '%s\n' "$listed" | tail -n 1)"
+	if [ "$2" = all ]; then
+		listed=$(aws_everywhere "$1") || exit 1
+	else
+		listed=$(aws_running "$1" "$2" 2>&1) || die "aws did not list the instances: $(printf '%s\n' "$listed" | tail -n 1)"
+	fi
 	shared=$(printf '%s\n' "$listed" | while IFS=$TAB read -r id named _; do
 		[ -z "$id" ] || [ "$named" = None ] || printf '%s\n' "$(host_name_of "$named")"
 	done | sort | uniq -d)
-	printf '%s\n' "$listed" | while IFS=$TAB read -r id named public private; do
+	printf '%s\n' "$listed" | while IFS=$TAB read -r id named public private where; do
 		[ -n "$id" ] || continue
 		[ "$named" != None ] || named=$id
 		named=$(host_name_of "$named")
@@ -2626,7 +2667,7 @@ found_aws() {
 			named=$named-$(printf '%s' "$id" | sed 's/.*\(.......\)$/\1/')
 		fi
 		if [ -n "$3" ] || [ "$public" = None ]; then at=$private; else at=$public; fi
-		[ "$at" = None ] || printf '%s\t%s\t%s\t%s\n' "$named" "$at" "$id" "$private"
+		[ "$at" = None ] || printf '%s\t%s\t%s\t%s\t%s\n' "$named" "$at" "$id" "$private" "$where"
 	done
 }
 
@@ -2651,9 +2692,9 @@ asked_for() {
 # the ones asked for.
 narrow() {
 	kept=$(mktemp)
-	while IFS=$TAB read -r named at about inside; do
+	while IFS=$TAB read -r named at about inside where; do
 		named=$(host_name_of "$named")
-		! asked_for "$named" || printf '%s\t%s\t%s\t%s\n' "$named" "$at" "$about" "$inside"
+		! asked_for "$named" || printf '%s\t%s\t%s\t%s\t%s\n' "$named" "$at" "$about" "$inside" "$where"
 	done <"$1" >"$kept"
 	mv "$kept" "$1"
 }
@@ -2686,11 +2727,12 @@ inventory() {
 	fi
 	fleet=$(fleet_dir 2>/dev/null) || fleet=''
 
-	found=$(mktemp)
+	found=$(mktemp) AWS_MISSED=$(mktemp)
 	if [ "$from" = aws ]; then found_aws "$tag" "$region" "$private" >"$found"; else found_tailscale "$tag" >"$found"; fi || {
-		rm -f "$found"
+		rm -f "$found" "$AWS_MISSED"
 		exit 1
 	}
+	aws_missed
 	narrow "$found"
 	[ -s "$found" ] || {
 		rm -f "$found"
@@ -2704,7 +2746,8 @@ inventory() {
 		[ "${#at}" -le "$wide_where" ] || wide_where=${#at}
 	done <"$found"
 	new=0
-	while IFS=$TAB read -r named at about _; do
+	while IFS=$TAB read -r named at about _ where; do
+		about=$about${where:+  $where}
 		if [ -n "$fleet" ] && [ -e "$fleet/inventory/$named.yml" ]; then
 			held=$(ok "in the fleet, in $(host_group "$named")")
 		else
@@ -2716,7 +2759,7 @@ inventory() {
 			"$(note "$about")${about:+${held:+  }}$held"
 	done <"$found"
 	rm -f "$found"
-	[ -z "$fleet" ] || [ "$new" -eq 0 ] || say "$(note "$new not in the fleet: pfw hosts import $from${tag:+ --tag $tag}$only adds them")"
+	[ -z "$fleet" ] || [ "$new" -eq 0 ] || say "$(note "$new not in the fleet: pfw hosts import $from${tag:+ --tag $tag}${region:+ --region $region}$only adds them")"
 }
 
 # Adds a setting of its own to a host that was just added, whose file holds
@@ -2799,11 +2842,12 @@ hosts_import() {
 	fi
 	[ -n "$group" ] || group=$(only_group) || exit 1
 
-	found=$(mktemp)
+	found=$(mktemp) AWS_MISSED=$(mktemp)
 	if [ "$from" = aws ]; then found_aws "$tag" "$region" "$private" >"$found"; else found_tailscale "$tag" >"$found"; fi || {
-		rm -f "$found"
+		rm -f "$found" "$AWS_MISSED"
 		exit 1
 	}
+	aws_missed
 
 	narrow "$found"
 	[ -s "$found" ] || [ -z "$only" ] || {
@@ -2813,7 +2857,7 @@ hosts_import() {
 
 	added=0 skipped=0 failed=0
 	# On descriptor 3: what adds a host may read the terminal.
-	while IFS=$TAB read -r named at about inside <&3; do
+	while IFS=$TAB read -r named at about inside _ <&3; do
 		[ -n "$named" ] && [ -n "$at" ] || continue
 		if [ -e "$fleet/inventory/$named.yml" ]; then
 			skipped=$((skipped + 1))
@@ -4011,7 +4055,9 @@ fleet_command() {
 		# What is out there to add, a line each: NAME, where SSH finds it, and
 		# what is said of it (its tags, and offline), or - for nothing.
 		# AWS: the running instances, with --region REGION, --tag KEY=VALUE and
-		# --private as `pfw hosts import aws` takes them; what is said is the id.
+		# --private as `pfw hosts import aws` takes them; what is said is the id,
+		# and after it the region when all of them were asked. A region that did
+		# not answer is a line of its own: missed REGION.
 		from=${1:-}
 		[ $# -eq 0 ] || shift
 		case $from in
@@ -4034,13 +4080,19 @@ fleet_command() {
 				shift
 			done
 			case $tag in '' | *=*) ;; *) die "an AWS tag is KEY=VALUE: $tag is not one" ;; esac
-			listed=$(found_aws "$tag" "$region" "$private") || exit 1
+			AWS_MISSED=$(mktemp)
+			listed=$(found_aws "$tag" "$region" "$private") || {
+				rm -f "$AWS_MISSED"
+				exit 1
+			}
+			sed "s/^/missed$TAB/" "$AWS_MISSED"
+			rm -f "$AWS_MISSED"
 			;;
 		*) die "pfw fleet found takes tailscale or aws" ;;
 		esac
-		printf '%s\n' "$listed" | while IFS=$TAB read -r named at about _; do
+		printf '%s\n' "$listed" | while IFS=$TAB read -r named at about _ where; do
 			# The name it would have in the fleet, as an import gives it.
-			[ -z "$named" ] || printf 'found\t%s\t%s\t%s\n' "$(host_name_of "$named")" "$at" "${about:--}"
+			[ -z "$named" ] || printf 'found\t%s\t%s\t%s%s\n' "$(host_name_of "$named")" "$at" "${about:--}" "${where:+$TAB$where}"
 		done
 		;;
 	tools)
