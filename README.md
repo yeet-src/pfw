@@ -60,9 +60,9 @@ pfw confirm                  # keep it, once your site and your login still work
 pfw metrics                  # the dashboard
 ```
 
-`pfw setup` leaves the policy *rehearsing*: deciding and counting, blocking
+`pfw setup` leaves the policy in *shadow mode*: deciding and counting, blocking
 nothing. If you do not run `pfw confirm`, the trial ends by itself and the
-policy goes back to rehearsing.
+policy goes back to shadow mode.
 
 [Getting started](docs/getting-started.md) walks through each of those with
 what you should see. For a machine with real traffic on it, follow

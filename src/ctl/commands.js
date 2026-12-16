@@ -15,7 +15,7 @@
  *                               the default, or at a place of its own
  *   clear [at=<place>]          stop enforcing, and pass everything; or
  *                               only what is at one place
- *   shadow                      dry run: decide and count, block nothing
+ *   shadow                      shadow mode on: decide and count, block nothing
  *   enforce [confirm=<time>]    shadow mode off: verdicts are real again
  *   confirm                     keep what is on trial
  *   rollback                    undo the trial, or go back to the policy before

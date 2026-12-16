@@ -124,13 +124,13 @@ expect 200 "$PORT" '' 'no policy: a browser gets the page'
 expect 200 "$PORT" GPTBot 'no policy: a crawler gets the page'
 
 # `pfw setup` does the first steps of the guide: the interface, the pull,
-# the policy and its knob, and leaves it rehearsing.
+# the policy and its knob, and leaves it in shadow mode.
 pfw setup --yes --iface "$IFACE" --policy rules:http/crawlers.pfc --knob "port=$PORT"
 pfw ls | grep -q 'rules:http/crawlers.pfc' || fail 'the public rules are not listed'
-pfw status | grep -q "on $IFACE   shadow mode" || fail 'setup did not leave the firewall rehearsing'
+pfw status | grep -q "on $IFACE   shadow mode" || fail 'setup did not leave the firewall in shadow mode'
 pfw status | grep -q "port $PORT" || fail 'setup did not set the knob'
-expect 200 "$PORT" GPTBot 'after setup: rehearsing, a crawler gets the page'
-pfw status | grep -q 'would block [1-9]' || fail 'the rehearsal does not count what it would block'
+expect 200 "$PORT" GPTBot 'after setup: in shadow mode, a crawler gets the page'
+pfw status | grep -q 'would block [1-9]' || fail 'shadow mode does not count what it would block'
 pfw __complete detach '' | grep -qx "$IFACE" || fail 'completion does not offer the attached interface'
 pfw __complete knob set '' | grep -qx port || fail 'completion does not offer the enforcing policy'"'"'s knob'
 

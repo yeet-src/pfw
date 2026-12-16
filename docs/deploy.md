@@ -207,8 +207,8 @@ pfw knob set rules:http/crawlers.pfc port 8080
 
 ### 8. Apply it in shadow mode
 
-Shadow mode is a rehearsal. The policy looks at every packet and decides, and
-pfw counts what it *would* have blocked, and blocks nothing.
+In shadow mode the policy looks at every packet and decides, and pfw
+counts what it *would* have blocked, and blocks nothing.
 
 ```sh
 pfw shadow
@@ -264,7 +264,7 @@ pfw enforce --confirm 10m
 
 It is blocking from the next packet. Unless you confirm it, the firewall
 undoes this by itself when the ten minutes are up and goes back to
-rehearsing. If the policy cuts off something you need, including your own
+shadow mode. If the policy cuts off something you need, including your own
 access, you wait and it is gone. The timer is inside the firewall, so it
 does not depend on your terminal staying open.
 
@@ -286,7 +286,7 @@ does not depend on your terminal staying open.
 pfw rollback
 ```
 
-It is back to rehearsing at once. Or do nothing, and the deadline does it.
+It is back to shadow mode at once. Or do nothing, and the deadline does it.
 
 **If everything is right,** keep it:
 
@@ -340,7 +340,7 @@ alerts worth having:
 |---|---|
 | `pfw_up == 0` | pfw is not filtering |
 | `pfw_policy_enforcing == 0` | there is no policy in place |
-| `pfw_shadow == 1` for more than a day | someone left the rehearsal on |
+| `pfw_shadow == 1` for more than a day | someone left shadow mode on |
 
 See [Metrics](metrics.md) for all of them, and [Security](security.md)
 before you let another machine reach that port.
@@ -354,7 +354,7 @@ pfw pull        # says what changed
 pfw ls          # your policy is marked; "active at …, this is …" means a newer version is here
 ```
 
-To move to the newer version, rehearse it first, the same as before:
+To move to the newer version, try it in shadow mode first, the same as before:
 
 ```sh
 pfw shadow
@@ -393,7 +393,7 @@ pfw attach eth0 && pfw detach lo      # that one
 pfw pull && pfw ls                    # choose a policy, note its name
 pfw knob set rules:http/crawlers.pfc port 80    # your policy, your port (if it has the knob)
 
-pfw shadow && pfw apply rules:http/crawlers.pfc # rehearse
+pfw shadow && pfw apply rules:http/crawlers.pfc # count, block nothing
 pfw status                            # after a while: read "would block"
 
 pfw enforce --confirm 10m            # enforce, on trial
@@ -408,6 +408,6 @@ pfw confirm                           # keep it
 | undo a trial now | `pfw rollback` |
 | go back to the policy you had before | `pfw rollback` |
 | stop blocking, keep pfw running | `pfw clear` |
-| go back to rehearsing | `pfw shadow` |
+| go back to shadow mode | `pfw shadow` |
 | stop pfw entirely | `pfw down` |
 | remove pfw from the machine | `pfw uninstall` |

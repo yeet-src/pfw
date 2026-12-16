@@ -58,7 +58,7 @@ AGENTS.md                        how an agent adds a rule
 README.md                        the deploy, and what GitHub needs
 ```
 
-It starts safe: every machine rehearses (`pfw_shadow: true` in `all.yml`)
+It starts safe: every machine is in shadow mode (`pfw_shadow: true` in `all.yml`)
 unless its group says otherwise, and a change to a firewall that enforces
 is made on trial.
 
@@ -98,7 +98,7 @@ Arrows move, Enter selects, and Escape goes back.
 | menu | what you do there |
 |---|---|
 | Machines | add one, import from Tailscale or AWS, tag, untag, remove |
-| Groups | for each group or tag: enforce or rehearse, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and [the census](census.md) |
+| Groups | for each group or tag: enforce or shadow mode, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and [the census](census.md) |
 | Remotes | the other repositories policies come from, and the commit each is pinned to |
 | GitHub | where the repository is pushed, what the workflows run on, the deploy key secret, the `production` environment |
 | Plan, Deploy | what a deploy would change, and the deploy, from this machine |
@@ -160,7 +160,7 @@ What a group runs is its file, `inventory/group_vars/GROUP.yml`:
 
 ```yaml
 pfw_interfaces: [eth0]
-pfw_shadow: true                  # rehearse: counted, nothing blocked. false enforces
+pfw_shadow: true                  # shadow mode: counted, nothing blocked. false enforces
 pfw_default: http/scrapers.pfc    # a path under policies/, or REMOTE:PATH
 pfw_knobs:
   http/scrapers.pfc:

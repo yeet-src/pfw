@@ -75,7 +75,7 @@ export function document(status, stats) {
         help: "1 for each interface the firewall should be on and is not: what arrives there is not filtered.",
         value: status.waiting.map((i) => [{ interface: i.name }, 1]),
       }) : null,
-      shadow: gauge({ help: "1 while enforcement is a dry run.", value: stats.shadow }),
+      shadow: gauge({ help: "1 in shadow mode: verdicts are counted, nothing is blocked.", value: stats.shadow }),
       trial_pending: gauge({ help: "1 while a change waits to be confirmed, and is undone if it is not.", value: Boolean(status.on_trial) }),
       policy: {
         enforcing: gauge({ help: "1 while a policy is enforcing.", value: some }),

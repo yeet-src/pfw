@@ -161,7 +161,7 @@
 
 # A health URL that answers now and not after the change was broken by it. One
 # that does not answer now says nothing of the change: a machine with no web
-# server yet, or one this machine cannot reach. A change that only rehearses
+# server yet, or one this machine cannot reach. A change in shadow mode
 # blocks nothing, so nothing is asked of it.
 - name: Ask the health URLs before the change
   ansible.builtin.uri:

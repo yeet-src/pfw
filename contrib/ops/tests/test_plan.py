@@ -49,7 +49,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(commands, [["apply", A, "--default"], ["enforce", "--confirm", "5m"]])
         self.assertTrue(trial)
 
-    def test_a_rehearsal_needs_no_trial(self):
+    def test_shadow_mode_needs_no_trial(self):
         commands, trial = plan(state(), state(shadow=True, places={"default": A}), trial="10m")
         self.assertEqual(commands, [["shadow"], ["apply", A, "--default"]])
         self.assertFalse(trial)

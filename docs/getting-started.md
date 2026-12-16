@@ -10,7 +10,7 @@ pfw setup
 ```
 
 asks which interface to protect and which policy to use, sets the policy's
-knobs, and leaves it rehearsing in shadow mode, blocking nothing. That is
+knobs, and leaves it in shadow mode, blocking nothing. That is
 steps 1 to 4 below. Then go to [step 5](#5-enforce-it).
 
 It can be told the answers instead of asking:
@@ -106,7 +106,7 @@ pfw shadow
 pfw apply rules:http/crawlers.pfc
 ```
 
-`shadow` turns on the dry run. `apply` puts that policy in place (its number
+`shadow` turns on shadow mode. `apply` puts that policy in place (its number
 from the list would do as well). Now let some
 traffic through for a while, then look:
 
@@ -116,7 +116,7 @@ pfw status
 
 ```
 ● pfw  up 4m 10s   on eth0   shadow mode: nothing is blocked
-  policy   rules:http/crawlers.pfc @ b58a001   shadow (dry run)   applied 2m ago
+  policy   rules:http/crawlers.pfc @ b58a001   shadow mode   applied 2m ago
   packets  1.9k seen   pass 1.9k   drop 0   rst 0   ban 0   would block 37
   rules    crawler 37
 ```
@@ -148,7 +148,7 @@ pfw confirm
 ```
 
 If you do nothing, or cannot, the ten minutes run out and the policy goes
-back to rehearsing by itself. That is the point: a policy that cuts you off
+back to shadow mode by itself. That is the point: a policy that cuts you off
 does not keep you off. Plain `pfw enforce` does it with no trial.
 
 ## 6. Watch it work

@@ -20,7 +20,7 @@ function policyRows(p, report, now) {
 
   const mode = report.interfaces.length === 0
     ? p.warn("held: no interface to enforce on")
-    : report.shadow ? p.warn("shadow (dry run)") : p.ok("enforcing");
+    : report.shadow ? p.warn("shadow mode") : p.ok("enforcing");
   const rows = report.policies.map((policy) => {
     const applied = p.note(`applied ${duration(now - policy.applied_at)} ago`);
     const what = `${policyName(p, policy.name)}   ${mode}   ${applied}`;
@@ -64,7 +64,7 @@ function packetsRow(p, { counters, shadow, shadowed }) {
     // Not a fourth kind of packet: the senders banned, each of them by a
     // packet that is counted as a drop.
     tally(p, "ban", counters.bans),
-    // In a dry run, the count that matters: what would have been blocked.
+    // In shadow mode, the count that matters: what would have been blocked.
     shadow && `${p.label("would block")} ${p.warn(count(shadowed))}`,
   ].filter(Boolean).join("   "));
 }
@@ -88,10 +88,10 @@ export function status(report, p, now = Date.now()) {
     ? report.interfaces.map((i) => p.name(i.name)).join(p.note(", "))
     : p.warn("no interface: nothing is filtered");
 
-  const dryRun = report.shadow ? `   ${p.warn("shadow mode: nothing is blocked")}` : "";
+  const inShadow = report.shadow ? `   ${p.warn("shadow mode: nothing is blocked")}` : "";
 
   return [
-    `${state}   ${p.label("on")} ${interfaces}${dryRun}`,
+    `${state}   ${p.label("on")} ${interfaces}${inShadow}`,
     ...policyRows(p, report, now),
     ...waitingRows(p, report.waiting),
     trialRow(p, report, now),

@@ -51,7 +51,7 @@ Files to copy for Prometheus and Grafana are in
 | **verdict** | what a policy decides for a packet: `pass`, `drop`, `rst`, `ban` or `count` |
 | **remote** | a git repository of policies that pfw pulls from |
 | **knob** | a value a policy reads, like a port, that you can set from outside it |
-| **shadow mode** | a dry run: verdicts are counted, and every packet passes |
+| **shadow mode** | verdicts are counted, and every packet passes |
 | **trial** | a change that undoes itself at a deadline unless you run `pfw confirm` |
 | **fleet** | a git repository that says what many firewalls run, and the machines it is deployed to |
 | **interface** | a network connection of the machine, such as `eth0`; `lo` is the machine talking to itself |

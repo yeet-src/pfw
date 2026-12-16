@@ -21,7 +21,7 @@ options:
     type: list
     elements: str
   shadow:
-    description: Rehearse only. Verdicts are counted and nothing is blocked.
+    description: Shadow mode. Verdicts are counted and nothing is blocked.
     type: bool
     default: true
   default:

@@ -5,7 +5,7 @@
 # goes back by itself.
 pfw_trial: 10m
 
-# Rehearse only: verdicts are counted as "would block", nothing is blocked.
+# Shadow mode: verdicts are counted as "would block", nothing is blocked.
 pfw_shadow: true
 
 # Other repositories policies are taken from, as REMOTE:PATH in a group's
