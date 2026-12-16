@@ -8,37 +8,47 @@ import type { Status } from '#lib/webconfig/status.js';
 export type Seen = { status?: Status; version?: string; unreachable?: string };
 type Asked = { status: Status; version?: string } | { probe: Probe };
 
+const AT_ONCE = 4;
+
 class Live {
 	seen = $state<Record<string, Seen>>({});
 	/** Why a machine whose firewall does not answer does not. */
 	probed = $state<Record<string, Probe>>({});
 
-	/** Asks each of `names` now and every ten seconds, until stopped. */
+	/** Asks each of `names` now, and again ten seconds after the last has
+	 *  answered, until stopped. A few at a time: a browser keeps six
+	 *  connections to a server, and machines that do not answer would hold
+	 *  them all, with every click waiting behind them. */
 	watch(names: string[]) {
 		let stopped = false;
-		const ask = () =>
-			Promise.all(
-				names.map(async (name) => {
-					try {
-						const asked = await config.api<Asked>('GET', `/api/status?name=${encodeURIComponent(name)}`);
-						if (stopped) return;
-						if ('status' in asked) {
-							this.seen[name] = { status: asked.status, version: asked.version };
-							delete this.probed[name];
-						} else {
-							this.seen[name] = { unreachable: asked.probe.why ?? asked.probe.state };
-							this.probed[name] = asked.probe;
-						}
-					} catch (error) {
-						if (!stopped) this.seen[name] = { unreachable: (error as Error).message };
-					}
-				})
-			);
-		void ask();
-		const again = setInterval(ask, 10_000);
+		let again: ReturnType<typeof setTimeout> | undefined;
+		const one = async (name: string) => {
+			try {
+				const asked = await config.api<Asked>('GET', `/api/status?name=${encodeURIComponent(name)}`);
+				if (stopped) return;
+				if ('status' in asked) {
+					this.seen[name] = { status: asked.status, version: asked.version };
+					delete this.probed[name];
+				} else {
+					this.seen[name] = { unreachable: asked.probe.why ?? asked.probe.state };
+					this.probed[name] = asked.probe;
+				}
+			} catch (error) {
+				if (!stopped) this.seen[name] = { unreachable: (error as Error).message };
+			}
+		};
+		const round = async () => {
+			const left = [...names];
+			const ask = async () => {
+				for (let name = left.shift(); name && !stopped; name = left.shift()) await one(name);
+			};
+			await Promise.all(Array.from({ length: AT_ONCE }, ask));
+			if (!stopped) again = setTimeout(round, 10_000);
+		};
+		void round();
 		return () => {
 			stopped = true;
-			clearInterval(again);
+			clearTimeout(again);
 		};
 	}
 }
