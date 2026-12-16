@@ -823,7 +823,7 @@ fleet_ansible() {
 fleet_run() {
 	kind=$1
 	shift
-	limit='' adopt=''
+	limit='' claim=''
 	while [ $# -gt 0 ]; do
 		case $1 in
 		-l | --limit)
@@ -831,14 +831,20 @@ fleet_run() {
 			limit=$2
 			shift
 			;;
-		--adopt) adopt=1 ;;
-		*) die "pfw fleet $kind takes --limit HOSTS and --adopt" ;;
+		# --adopt is what it was called to v0.12.0.
+		--claim | --adopt) claim=true ;;
+		# Only the ones named: any other of another fleet's is still stopped at.
+		--claim=?* | --adopt=?*)
+			claim=${1#*=}
+			case $claim in *[!A-Za-z0-9.,_-]*) die "--claim=NAME,NAME takes the names of machines" ;; esac
+			;;
+		*) die "pfw fleet $kind takes --limit HOSTS and --claim, or --claim=NAME,NAME" ;;
 		esac
 		shift
 	done
 	case $kind in
-	plan) fleet_ansible deploy --check --diff ${limit:+--limit "$limit"} ${adopt:+-e pfw_adopt=true} ;;
-	deploy) fleet_ansible deploy --diff ${limit:+--limit "$limit"} ${adopt:+-e pfw_adopt=true} ;;
+	plan) fleet_ansible deploy --check --diff ${limit:+--limit "$limit"} ${claim:+-e "pfw_adopt=$claim"} ;;
+	deploy) fleet_ansible deploy --diff ${limit:+--limit "$limit"} ${claim:+-e "pfw_adopt=$claim"} ;;
 	status) fleet_ansible status ${limit:+--limit "$limit"} ;;
 	rollback)
 		[ -n "$limit" ] || die "pfw fleet rollback takes --limit: a host or a group"
@@ -1039,7 +1045,7 @@ owner() {
 		if [ -n "$held" ] && [ "$held" != "$id" ] && [ -z "$take" ]; then
 			named=$(owner_field name)
 			from=$(owner_field origin)
-			die "this machine belongs to another fleet: ${named:-$held}${from:+ ($from)}, last deployed $(owner_field at) by $(owner_field by). To take it over: pfw fleet deploy --adopt, or the page's Take over box (Ansible: -e pfw_adopt=true)"
+			die "this machine belongs to another fleet: ${named:-$held}${from:+ ($from)}, last deployed $(owner_field at) by $(owner_field by). To claim it for this fleet: pfw fleet deploy --claim, or Claim under Machines on the fleet's page (Ansible: -e pfw_adopt=true)"
 		fi
 		if [ -n "$dry" ]; then
 			[ "$held" = "$id" ] || say "$(warn '▲') $(label 'would claim this machine for') $(strong "${name:-$id}")$([ -z "$held" ] || printf ', %s' "$(note "taking it from $(owner_field name)")")"

@@ -59,8 +59,9 @@ pfw_ops_dir: "~/.local/share/pfw-ops"
 # This repository's root, on the machine the deploy runs from.
 pfw_ops_root: "{{ playbook_dir | dirname }}"
 
-# Take a machine over that another fleet deploys to: the deploy stops at one
-# otherwise. For the one deploy, as -e pfw_adopt=true.
+# Claim a machine that another fleet deploys to: the deploy stops at one
+# otherwise. For the one deploy, as -e pfw_adopt=true, or with the names of
+# the machines it is for, as -e pfw_adopt=web-1,web-2.
 pfw_adopt: false
 
 # What marks a machine as this fleet's: `pfw owner claim`, on the machine.
@@ -76,7 +77,7 @@ pfw_owner_claim: >-
       '--origin', pfw_deployer.stdout_lines[0] | default('', true),
       '--commit', pfw_commit.stdout[:7],
       '--by', pfw_deployer.stdout_lines[1] | default('', true)]
-     + (['--take'] if pfw_adopt | bool else []) }}
+     + (['--take'] if (pfw_adopt | string | lower) in ['true', 'yes', '1'] or inventory_hostname in (pfw_adopt | string).split(',') else []) }}
 
 # The pfw this fleet uses, from its all.yml, and the package of it
 # that a deploy installs. A fleet that uses a pfw built from source names no
