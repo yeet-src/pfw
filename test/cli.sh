@@ -180,6 +180,11 @@ pfw -C "$fleet" hosts user web-9 ubuntu >/dev/null
 has 'once, when it is changed again' "$(grep -c ansible_user "$fleet/inventory/web-9.yml")" '1'
 pfw -C "$fleet" hosts user web-9 - >/dev/null
 lacks 'and - takes it away' "$(cat "$fleet/inventory/web-9.yml")" 'ansible_user'
+pfw -C "$fleet" hosts interfaces web-9 ens5 ens6 >/dev/null
+has 'hosts interfaces are a machine'"'"'s own' "$(flat <"$fleet/inventory/web-9.yml")" 'pfw_interfaces: [ens5, ens6] prod:'
+pfw -C "$fleet" hosts interfaces web-9 - >/dev/null
+lacks 'and - leaves them to its group' "$(cat "$fleet/inventory/web-9.yml")" 'pfw_interfaces'
+refuses 'an interface that is not a name is refused' 'not the name of an interface' pfw -C "$fleet" hosts interfaces web-9 'a;b'
 refuses 'a user that is not a name is refused' "a user's name is" pfw -C "$fleet" hosts user web-9 'a b'
 refuses 'a user of no machine is refused' 'no such host' pfw -C "$fleet" hosts user nope admin
 has 'hosts ls shows the tags' "$(pfw -C "$fleet" hosts ls)" 'servers, a canary'
@@ -201,7 +206,7 @@ lacks 'and it is gone from the list' "$(pfw -C "$fleet" hosts ls)" 'six'
 refuses 'hosts rm of a host not there is refused' 'no such host' pfw -C "$fleet" hosts rm six
 refuses 'hosts outside a fleet says so' 'is not a fleet' pfw -C "$root" hosts ls
 refuses '-C goes with hosts only' 'goes with hosts' pfw -C "$fleet" remote ls
-has 'hosts offers its commands' "$(offers hosts '')" 'add ls rm tag untag user inventory import'
+has 'hosts offers its commands' "$(offers hosts '')" 'add ls rm tag untag user interfaces inventory import'
 has 'hosts import offers where from' "$(offers hosts import '')" 'tailscale aws'
 has 'hosts import aws offers its options' "$(offers -C "$fleet" hosts import aws '')" '--tag --group --user --no-scan --dry-run --region --private'
 
