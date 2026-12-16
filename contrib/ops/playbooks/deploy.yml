@@ -1,5 +1,5 @@
 # ansible-playbook playbooks/deploy.yml                 every machine
-# ansible-playbook playbooks/deploy.yml --limit edge    one group, or one host
+# ansible-playbook playbooks/deploy.yml --limit servers    one group, or one host
 # ansible-playbook playbooks/deploy.yml --check --diff  the plan, changing nothing
 - name: Canaries
   hosts: canary

@@ -1,4 +1,4 @@
-# What an edge machine runs. A policy is a path under policies/, or
+# What the machines in this group run. A policy is a path under policies/, or
 # REMOTE:PATH for one from another pfw remote, such as rules:baseline/pass.pfc.
 pfw_interfaces: [eth0]
 
