@@ -15,6 +15,29 @@ class Live {
 	/** Why a machine whose firewall does not answer does not. */
 	probed = $state<Record<string, Probe>>({});
 
+	/** Asks one now: a machine just added, or one whose login was changed. */
+	async ask(name: string) {
+		delete this.probed[name];
+		delete this.seen[name];
+		await this.#one(name, () => false);
+	}
+
+	async #one(name: string, stopped: () => boolean) {
+		try {
+			const asked = await config.api<Asked>('GET', `/api/status?name=${encodeURIComponent(name)}`);
+			if (stopped()) return;
+			if ('status' in asked) {
+				this.seen[name] = { status: asked.status, version: asked.version };
+				delete this.probed[name];
+			} else {
+				this.seen[name] = { unreachable: asked.probe.why ?? asked.probe.state };
+				this.probed[name] = asked.probe;
+			}
+		} catch (error) {
+			if (!stopped()) this.seen[name] = { unreachable: (error as Error).message };
+		}
+	}
+
 	/** Asks each of `names` now, and again ten seconds after the last has
 	 *  answered, until stopped. A few at a time: a browser keeps six
 	 *  connections to a server, and machines that do not answer would hold
@@ -22,25 +45,10 @@ class Live {
 	watch(names: string[]) {
 		let stopped = false;
 		let again: ReturnType<typeof setTimeout> | undefined;
-		const one = async (name: string) => {
-			try {
-				const asked = await config.api<Asked>('GET', `/api/status?name=${encodeURIComponent(name)}`);
-				if (stopped) return;
-				if ('status' in asked) {
-					this.seen[name] = { status: asked.status, version: asked.version };
-					delete this.probed[name];
-				} else {
-					this.seen[name] = { unreachable: asked.probe.why ?? asked.probe.state };
-					this.probed[name] = asked.probe;
-				}
-			} catch (error) {
-				if (!stopped) this.seen[name] = { unreachable: (error as Error).message };
-			}
-		};
 		const round = async () => {
 			const left = [...names];
 			const ask = async () => {
-				for (let name = left.shift(); name && !stopped; name = left.shift()) await one(name);
+				for (let name = left.shift(); name && !stopped; name = left.shift()) await this.#one(name, () => stopped);
 			};
 			await Promise.all(Array.from({ length: AT_ONCE }, ask));
 			if (!stopped) again = setTimeout(round, 10_000);
