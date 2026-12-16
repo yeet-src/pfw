@@ -13,7 +13,7 @@ piped or redirected, `pfw metrics` prints [the text page](#the-text-page)
 instead.
 
 The bar across the top is always there: whether pfw is up, the interfaces,
-the policy in place, `SHADOW` when the dry run is on, and totals.
+the policy in place, `SHADOW` when shadow mode is on, and totals.
 
 ### Getting around
 

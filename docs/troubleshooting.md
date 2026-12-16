@@ -240,7 +240,7 @@ connection from where they pick it up. See [Applying](policies.md#applying).
 The counts are packets. See
 [What the numbers count](metrics.md#what-the-numbers-count).
 
-### I enforced a policy and a while later it was rehearsing again
+### I enforced a policy and a while later it was in shadow mode again
 
 It was on trial (`--confirm`) and nobody ran `pfw confirm`, so the firewall
 undid it at the deadline. `pfw status` says so: `not confirmed: went back …

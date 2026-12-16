@@ -236,7 +236,7 @@ How it works:
   `pfw ls` (a shortcut that shifts when the list changes: prefer the name).
 - A knob is a value a policy reads, such as a port: `pfw knob ls`,
   `pfw knob set NAME VALUE`. Knobs are per policy and change live.
-- Shadow mode (`pfw shadow` / `pfw enforce`) is a dry run: verdicts are
+- In shadow mode (`pfw shadow` on, `pfw enforce` off) verdicts are
   counted as "would block" and nothing is blocked.
 - `pfw clear` removes the policy: everything passes, pfw stays up.
 - A change that starts blocking can be made on trial:

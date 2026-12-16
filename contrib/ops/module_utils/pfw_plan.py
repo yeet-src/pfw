@@ -5,7 +5,7 @@ firewall (tests/test_plan.py).
 A state is a dict:
 
     interfaces  the names it is attached to, or None for "leave them alone"
-    shadow      True when it only rehearses
+    shadow      True in shadow mode
     places      {spec: policy}: "default" and the routes, a route's spec as
                 pfw prints it ("tcp/8443", "10.1.0.0/16,udp/53,if=eth0")
     first       the policies that run first, in order
@@ -112,12 +112,12 @@ def plan(current, wanted, changed=(), trial=None):
         body.append(["detach", ",".join(extra)])
 
     if wanted["shadow"]:
-        # Rehearsing blocks nothing, so there is nothing for a trial to undo.
+        # Shadow mode blocks nothing, so there is nothing for a trial to undo.
         return ([] if current["shadow"] else [["shadow"]]) + body, False
 
     confirm = ["--confirm", trial] if trial else []
     if current["shadow"]:
-        # Changed while still rehearsing, then enforced as the last step.
+        # Changed while still in shadow mode, then enforced as the last step.
         return body + [["enforce"] + confirm], bool(trial)
     if body and trial:
         # Already enforcing: this opens the trial and changes nothing else.

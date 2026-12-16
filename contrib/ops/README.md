@@ -46,7 +46,7 @@ AGENTS.md                        how an agent adds a rule
 ```yaml
 # inventory/group_vars/edge.yml
 pfw_interfaces: [eth0]
-pfw_shadow: true                  # rehearse: counted, nothing blocked. false enforces
+pfw_shadow: true                  # shadow mode: counted, nothing blocked. false enforces
 pfw_default: http/scrapers.pfc    # a path under policies/, or REMOTE:PATH
 pfw_first:
   - net/blocklist.pfc
@@ -108,8 +108,8 @@ On the canaries, then on every other machine a quarter at a time:
 4. Opens a new SSH connection, asks `pfw_health_urls` from where the deploy
    runs, and runs `pfw_health_commands` on the machine. Each URL was asked
    before the change too: one that did not answer then says nothing of the
-   change, and the deploy says so and goes on without it. A change that only
-   rehearses asks none.
+   change, and the deploy says so and goes on without it. A change in
+   shadow mode asks none.
 5. Runs `pfw confirm`, and looks once more that the firewall is as deployed.
 
 A check that fails rolls the trial back and stops the deploy before the
@@ -301,7 +301,7 @@ Not tried:
 - **Interfaces are not part of a trial.** An `attach` or `detach` a deploy
   made stays when the rest is rolled back.
 - **Going from shadow to enforce**, the policies change first and the trial
-  starts with the enforcing: rolled back, the machine rehearses the new
-  policies.
+  starts with the enforcing: rolled back, the machine has the new
+  policies in shadow mode.
 - **Knobs are kept for the policies in place.** One set by hand for a
   policy this repository does not place is left alone.

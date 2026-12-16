@@ -2,7 +2,7 @@
 # REMOTE:PATH for one from another pfw remote, such as rules:baseline/pass.pfc.
 pfw_interfaces: [eth0]
 
-# Rehearse: verdicts are counted and nothing is blocked. Once the counts are
+# Shadow mode: verdicts are counted and nothing is blocked. Once the counts are
 # what you expect, make it false, and the next deploy enforces.
 pfw_shadow: true
 

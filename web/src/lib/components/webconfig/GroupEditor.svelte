@@ -100,11 +100,11 @@
 			<div class="grid content-start gap-1.5">
 				<Label for="mode">Mode</Label>
 				<select id="mode" class="{selectField} w-full" bind:value={d.shadow}>
-					<option value="">As every machine: {all?.shadow === 'true' ? 'rehearse' : 'enforce'}</option>
-					<option value="true">Rehearse: count, block nothing</option>
+					<option value="">As every machine: {all?.shadow === 'true' ? 'shadow mode' : 'enforce'}</option>
+					<option value="true">Shadow mode: count, block nothing</option>
 					<option value="false">Enforce: verdicts are real</option>
 				</select>
-				<p class="text-muted-foreground text-xs">Rehearsing is shadow mode: every verdict is counted as “would block”.</p>
+				<p class="text-muted-foreground text-xs">In shadow mode, every verdict is counted as “would block”.</p>
 			</div>
 			<div class="grid content-start gap-1.5">
 				<Label for="trial">Trial</Label>

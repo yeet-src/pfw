@@ -743,7 +743,7 @@
       "id": 13,
       "type": "state-timeline",
       "title": "mode",
-      "description": "Enforcing, rehearsing (shadow mode: counted, nothing blocked), a change on trial, or attached to no interface.",
+      "description": "Enforcing, shadow mode (counted, nothing blocked), a change on trial, or attached to no interface.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -790,7 +790,7 @@
                   "index": 1
                 },
                 "2": {
-                  "text": "rehearsing",
+                  "text": "shadow mode",
                   "color": "#fbb315",
                   "index": 2
                 },

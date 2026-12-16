@@ -14,13 +14,13 @@
 	let chosen = $state('');
 	const group = $derived(listed.find((each) => each.name === chosen) ?? listed[0]);
 
-	// A new group starts as one that only rehearses, as the menus make it.
+	// A new group starts in shadow mode, as the menus make it.
 	let naming = $state('');
 	async function make(event: SubmitEvent) {
 		event.preventDefault();
 		const name = naming.trim();
 		if (!name) return;
-		if (await config.act(`${name} is a group that only rehearses`, '/api/group', { name, settings: { shadow: 'true' } })) {
+		if (await config.act(`${name} is a group in shadow mode`, '/api/group', { name, settings: { shadow: 'true' } })) {
 			chosen = name;
 			naming = '';
 		}

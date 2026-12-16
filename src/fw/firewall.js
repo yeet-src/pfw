@@ -181,7 +181,7 @@ export class Firewall {
     return this.#shadow;
   }
 
-  /* Shadow mode is a dry run: the policy decides and counts as usual, and
+  /* In shadow mode the policy decides and counts as usual, and
    * every packet passes. It is the firewall's, not a policy's, so it holds
    * across `apply`.
    */
@@ -341,7 +341,7 @@ export class Firewall {
   }
 
   // What a trial goes back to: the policies, what their knobs are set to
-  // and whether they only rehearse.
+  // and whether they are in shadow mode.
   snapshot() {
     return { rules: this.#rules, shadow: this.#shadow, knobs: this.#knobs.toJSON() };
   }

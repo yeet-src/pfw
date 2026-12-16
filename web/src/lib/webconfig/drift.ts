@@ -66,13 +66,13 @@ export type Difference = {
 export function differences(told: Group, status: Status): Difference[] {
 	const found: Difference[] = [];
 
-	// With no word either way a deploy rehearses.
-	const rehearse = told.shadow !== 'false';
-	if (rehearse !== status.shadow) {
+	// With no word either way a deploy uses shadow mode.
+	const shadow = told.shadow !== 'false';
+	if (shadow !== status.shadow) {
 		found.push({
 			what: 'Mode',
-			wanted: rehearse ? 'rehearse' : 'enforce',
-			live: status.shadow ? 'rehearse' : 'enforce',
+			wanted: shadow ? 'shadow mode' : 'enforce',
+			live: status.shadow ? 'shadow mode' : 'enforce',
 			keep: (group) => (group.shadow = String(status.shadow))
 		});
 	}

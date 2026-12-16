@@ -157,8 +157,8 @@ refuses 'new leaves a directory that holds something alone' 'not empty' pfw new 
 has 'a fleet starts with no hosts' "$(pfw -C "$fleet" hosts ls)" 'no hosts'
 has 'hosts add says where the host is and its group' "$(pfw -C "$fleet" hosts add edge-1 deploy@203.0.113.10:2222 --canary --no-scan)" 'edge-1 = deploy@203.0.113.10:2222  in edge, a canary'
 has 'a host is a file Ansible reads' "$(flat <"$fleet/inventory/edge-1.yml")" 'edge:   hosts:     edge-1:       ansible_host: 203.0.113.10       ansible_user: deploy       ansible_port: 2222 canary:   hosts:     edge-1:'
-has 'a group not there yet is made, rehearsing' "$(pfw -C "$fleet" hosts add build-1 10.0.4.20 --group internal --no-scan)" 'a new group: inventory/group_vars/internal.yml'
-has 'the new group only rehearses' "$(cat "$fleet/inventory/group_vars/internal.yml")" 'pfw_shadow: true'
+has 'a group not there yet is made, in shadow mode' "$(pfw -C "$fleet" hosts add build-1 10.0.4.20 --group internal --no-scan)" 'a new group: inventory/group_vars/internal.yml'
+has 'the new group is in shadow mode' "$(cat "$fleet/inventory/group_vars/internal.yml")" 'pfw_shadow: true'
 has 'hosts ls lists them with their groups' "$(pfw -C "$fleet" hosts ls | flat)" 'build-1  10.0.4.20                 internal   edge-1   deploy@203.0.113.10:2222  edge, a canary'
 has 'hosts finds the fleet from inside it' "$(cd "$fleet/policies" && pfw hosts ls)" 'edge-1'
 has 'an IPv6 address has no port taken from it' "$(pfw -C "$fleet" hosts add six root@2001:db8::1 --group edge --no-scan)" 'six = root@2001:db8::1  in edge'
@@ -298,7 +298,7 @@ answers 4 2 s b q >/dev/null
 has 'and choosing it sets every workflow' "$(grep -h 'runs-on' "$menu"/.github/workflows/*.yml | sort -u | flat)" 'runs-on: self-hosted'
 answers 4 2 u b q >/dev/null
 has 'a machine is added from the menu' "$said" 'web-1 = deploy@10.0.0.1  in edge  #prod'
-has 'a new fleet only rehearses' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_shadow: true'
+has 'a new fleet is in shadow mode' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_shadow: true'
 lacks 'a new fleet has no health URL: it may have no site' "$(grep -v '^#' "$menu/inventory/group_vars/edge.yml")" 'pfw_health_urls'
 answers 2 1 1 2 5m 3 'eth0 eth1' 4 1 6 a rules:http/crawlers.pfc udp/53 '' '' 6 a http/scrapers.pfc '' 10.1.2.3 eth1 7 1 port 443 7 2 port 8080 8 c 'pfw status' b b q >/dev/null
 edge=$(flat <"$menu/inventory/group_vars/edge.yml")
@@ -312,7 +312,7 @@ edge=$(flat <"$menu/inventory/group_vars/edge.yml")
 lacks 'a route is removed by its number' "$edge" 'udp/53'
 lacks 'and the knobs of a policy that left go with it' "$edge" 'rules:http/crawlers.pfc'
 has 'the menu shows what a group runs' "$(answers 2 1 b b q)" '(http/scrapers.pfc) Default policy'
-has 'a flag reads as the kernel writes one' "$(answers 2 1 b b q)" '[ ] Rehearse only'
+has 'a flag reads as the kernel writes one' "$(answers 2 1 b b q)" '[ ] Shadow mode'
 rm -rf "$menu/policies/census"
 said=$(answers 2 1 9 b b q)
 edge=$(flat <"$menu/inventory/group_vars/edge.yml")
@@ -324,7 +324,7 @@ printf 'pfw_agent_every: 15\npfw_alert_channel: "#alerts"\npfw_alert_rate: 20\n'
 answers 2 1 9 b b q >/dev/null
 lacks 'and it is taken away, with the keys of the alarm and the agent there once were' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_alert\|pfw_census\|pfw_agent'
 answers 2 n stage b b q >/dev/null
-has 'a new group is made, rehearsing' "$(cat "$menu/inventory/group_vars/stage.yml")" 'pfw_shadow: true'
+has 'a new group is made, in shadow mode' "$(cat "$menu/inventory/group_vars/stage.yml")" 'pfw_shadow: true'
 answers 3 a mine https://example.invalid/x.git 12345678 b q >/dev/null
 has 'a remote is added, pinned, its commit in quotes' "$(flat <"$menu/inventory/group_vars/all.yml")" 'mine:     url: https://example.invalid/x.git     ref: "12345678"'
 has 'the remote that was there stays' "$(cat "$menu/inventory/group_vars/all.yml")" 'rules:'

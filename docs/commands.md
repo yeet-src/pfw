@@ -65,7 +65,7 @@ On a terminal, the dashboard. Otherwise, a page of text. See
 
 ### `pfw setup [--iface IFACE] [--policy POLICY] [--knob NAME=VALUE]... [--yes]` — saved
 
-From a fresh install to a policy rehearsing, asking as it goes:
+From a fresh install to a policy in shadow mode, asking as it goes:
 
 1. starts the firewall if it is down, and turns shadow mode on;
 2. lists the interfaces and asks which to filter, suggesting the one the
@@ -213,7 +213,7 @@ when nothing is there.
 
 ### `pfw shadow` — saved
 
-Turns on the dry run: verdicts are counted, nothing is blocked.
+Turns on shadow mode: verdicts are counted, nothing is blocked.
 
 ### `pfw enforce` — saved
 
@@ -348,7 +348,7 @@ group's file, or put back with a deploy.
 | tab | what it does |
 |---|---|
 | Machines | add one, add any of the tailnet's or of AWS's running instances from a list of them, tag, untag, remove; and whether each runs what its files say |
-| Groups | for each group or tag: enforce or rehearse, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census |
+| Groups | for each group or tag: enforce or shadow mode, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census |
 | Remotes | the other repositories of policies, and the commit each is pinned to |
 | GitHub | the repository; how the workflows reach the machines: a runner of GitHub's that joins your tailnet for the job, a runner of yours, or SSH from the internet; the deploy key as a secret; and the environment production |
 | Control page | the machine of the fleet that serves the control page, how to open it, and immutable mode |
@@ -435,7 +435,7 @@ is not a terminal, so a script can give the answers.
 |---|---|
 | machines | add one, import from Tailscale or AWS, tag, untag, remove |
 | control page | names the one machine whose pfw serves the control page, for every firewall of the fleet |
-| groups | for each group or tag: enforce or rehearse, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census (see [the census](census.md)) |
+| groups | for each group or tag: enforce or shadow mode, the trial, the interfaces, the default policy, the policies that run first, the routes, the knobs, the health checks, and the census (see [the census](census.md)) |
 | remotes | the other repositories of policies, and the commit each is pinned to |
 | github | where the repository is pushed, what the workflows run on, the deploy key secret, the `production` environment |
 | plan, deploy | what a deploy would change, and the deploy, with Ansible |
@@ -457,7 +457,7 @@ Adds a machine, as `inventory/NAME.yml`.
 
 - `--group` is the group that says what the machine runs, in
   `inventory/group_vars/GROUP.yml`. It can be left out while the fleet has
-  one group. A group that is new gets a file that only rehearses.
+  one group. A group that is new gets a file in shadow mode.
 - `--canary` makes it one of the machines a deploy reaches first.
 - `--tag` marks it, as `prod` or `stage` say. It can be given more than
   once, or as `--tag prod,web`. See `pfw hosts tag`.
@@ -481,7 +481,7 @@ A tag is letters, digits and underscore. It is a group to Ansible, so:
   `ansible-playbook playbooks/deploy.yml --limit prod`, or the `limit` box
   of the ops workflow;
 - **it can have settings of its own**, in `inventory/group_vars/TAG.yml`:
-  `pfw_shadow: true` in `stage.yml` has every staging machine rehearse.
+  `pfw_shadow: true` in `stage.yml` puts every staging machine in shadow mode.
   Where a tag and the machine's group both set the same thing, give the
   one that should win `ansible_group_priority: 10` in its file.
 

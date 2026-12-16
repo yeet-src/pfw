@@ -257,7 +257,7 @@ test("shadow mode is said on the first line, with what would have been blocked",
   const text = status({ ...REPORT, shadow: true, shadowed: 329n }, plain, NOW);
 
   assert(text.includes("on eth0   shadow mode: nothing is blocked"));
-  assert(text.includes("shadow (dry run)"));
+  assert(text.includes("shadow mode   applied"));
   assert(text.includes("ban 0   would block 329"));
 });
 

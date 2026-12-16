@@ -334,7 +334,7 @@ refused there: give it a route, or make it the default.
 ### What they share
 
 - **Shadow mode, a trial and `rollback` are the firewall's.** `pfw shadow`
-  rehearses every policy; `--confirm` works on any `apply`.
+  covers every policy; `--confirm` works on any `apply`.
 - **Knobs are not shared.** Two policies in place that both read `port`
   each have their own value. A policy in more than one place has one set of
   knobs for all of them. See [Knobs](knobs.md).

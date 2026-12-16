@@ -7,7 +7,7 @@
 #   pfw restart                stop it and bring it up again, as it was left
 #   pfw status                 is the firewall up, and what is it enforcing
 #   pfw doctor                 check everything pfw depends on, and say how to fix what fails
-#   pfw setup                  from a fresh install to a policy rehearsing: asks which
+#   pfw setup                  from a fresh install to a policy in shadow mode: asks which
 #                                 interface and which policy, and blocks nothing
 #   pfw logs                   what the firewall is saying, as it says it
 #   pfw upgrade                move to the latest release
@@ -61,7 +61,7 @@
 #   pfw apply POLICY PLACE     the same, beside the others: for some packets, or first
 #   pfw clear                  stop enforcing: everything passes
 #   pfw clear PLACE            only what is there; the other policies go on
-#   pfw shadow                 dry run: verdicts are counted, nothing is blocked
+#   pfw shadow                 shadow mode on: verdicts are counted, nothing is blocked
 #   pfw enforce                shadow mode off: verdicts are real again
 #   pfw offenders              the addresses the policies stopped, of the packets they log()
 #   pfw apply POLICY --confirm [TIME]   the same, on trial: undone after TIME (10m)
@@ -234,7 +234,7 @@ help() {
 	row name 'pfw status' 'is the firewall up, and what is it enforcing'
 	row name 'pfw doctor' 'check everything pfw depends on, and say how to fix what fails'
 	row name 'pfw metrics' 'what it has counted and how fast: an app on a terminal, text when piped'
-	row name 'pfw setup' 'a fresh install to a policy rehearsing: asks, and blocks nothing'
+	row name 'pfw setup' 'a fresh install to a policy in shadow mode: asks, and blocks nothing'
 	row name 'pfw logs' 'what the firewall is saying, as it says it'
 	row name 'pfw upgrade' 'move to the latest release'
 	row name 'pfw uninstall' 'remove pfw from this machine'
@@ -276,7 +276,7 @@ help() {
 	row name 'pfw apply POLICY PLACE' 'the same, beside the others: for some packets, or first'
 	row name 'pfw clear' 'stop enforcing: everything passes'
 	row name 'pfw clear PLACE' 'only what is there; the other policies go on'
-	row name 'pfw shadow' 'dry run: verdicts are counted, nothing is blocked'
+	row name 'pfw shadow' 'shadow mode on: verdicts are counted, nothing is blocked'
 	row name 'pfw enforce' 'shadow mode off: verdicts are real again'
 	row name 'pfw offenders' 'the addresses the policies stopped, of the packets they log()'
 	row name '  --confirm [TIME]' 'apply or enforce on trial: undone after TIME (10m) unless confirmed'
@@ -1802,7 +1802,7 @@ attach_to() {
 }
 
 # ---- setup ------------------------------------------------------------------
-# From a fresh install to a policy rehearsing in shadow mode: the first steps
+# From a fresh install to a policy in shadow mode: the first steps
 # of the guide, asked one at a time. Nothing it does blocks anything.
 
 # A question with its suggestion; Enter, or --yes, takes the suggestion.
@@ -1940,7 +1940,7 @@ setup() {
 		die "$from:$path has no knobs to set"
 	fi
 
-	stage 5 'the rehearsal'
+	stage 5 'shadow mode'
 	{
 		printf '@%s apply ' "$format"
 		policy_frame "$source" "$policy"
@@ -1950,7 +1950,7 @@ setup() {
 	rm -f "$request"
 
 	say
-	say "$(ok '✔') $(strong "$from:$path is rehearsing on $wanted: it decides and counts, and blocks nothing")"
+	say "$(ok '✔') $(strong "$from:$path is in shadow mode on $wanted: it decides and counts, and blocks nothing")"
 	say "  $(label 'next')   $(note 'let real traffic through for a while, then')"
 	say "         $(name 'pfw status')                   $(note 'would block N is what it would have stopped')"
 	say "         $(name 'pfw enforce --confirm 10m')   $(note 'enforce it, on trial')"
@@ -2412,7 +2412,7 @@ hosts_add() {
 
 	if [ ! -f "$fleet/inventory/group_vars/$group.yml" ]; then
 		mkdir -p "$fleet/inventory/group_vars"
-		printf '# What the %s group runs: see the README. Nothing yet, and only rehearsing.\npfw_shadow: true\n' "$group" >"$fleet/inventory/group_vars/$group.yml"
+		printf '# What the %s group runs: see the README. Nothing yet, and in shadow mode.\npfw_shadow: true\n' "$group" >"$fleet/inventory/group_vars/$group.yml"
 		say "$(ok '✔') $(label 'a new group:') $(value "inventory/group_vars/$group.yml")  $(note 'say what it runs there')"
 	fi
 
@@ -3312,7 +3312,7 @@ menu_group() {
 		shadow=${g_shadow:-$(yaml_scalar "$(group_file all)" pfw_shadow)}
 		fitting=${g_fit:-$(yaml_scalar "$(group_file all)" pfw_fit_interfaces)}
 		heading "$group" "What the machines in $group run, kept in inventory/group_vars/$group.yml."
-		item 1 'Rehearse only: verdicts are counted, nothing is blocked' "${shadow:-false}" flag
+		item 1 'Shadow mode: verdicts are counted, nothing is blocked' "${shadow:-false}" flag
 		item 2 'How long a change is on trial' "${g_trial:-$(yaml_scalar "$(group_file all)" pfw_trial)}" value
 		item 3 'Interfaces' "${g_ifaces:-left as they are}" value
 		item 4 'Default policy' "${g_default:-none}" value

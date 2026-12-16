@@ -30,9 +30,10 @@ run, and deploy. Watching them is the control page's.
     restart. A container wants it from a secret.
   - [ ] Say of a tailnet machine whether a deploy could log in to it before
     it is added: its host key is not known until then.
-- [ ] **4. One word for a thing.** "Shadow mode", "rehearse" and "dry run"
-  are one idea with three names; a tag that has a file is a group. Choose,
+- [ ] **4. One word for a thing.** A tag that has a file is a group. Choose,
   and say it the same in the command, the menus, the page and the docs.
+  - [x] "Shadow mode", "rehearse" and "dry run" were one idea with three
+    names. It is shadow mode everywhere.
 - [ ] **5. One machine is a fleet of one.** `pfw apply` on a machine and a
   group's file in a repository are two ways to think. The page should serve
   both: a single firewall with no repository, and then many.

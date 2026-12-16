@@ -38,8 +38,8 @@ A header line, ending in a newline:
 | `detach` | `<name>[,<name>...]` | let go of these |
 | `apply` | `[confirm=<time> ][at=<place> ]<bytes> <name>` then the source | compile a policy and enforce it: as the default, or at a place |
 | `clear` | `[at=<place>]` | stop enforcing; with a place, only what is there |
-| `shadow` | | the dry run, on |
-| `enforce` | `[confirm=<time>]` | the dry run, off |
+| `shadow` | | shadow mode, on |
+| `enforce` | `[confirm=<time>]` | shadow mode, off |
 | `confirm` | | keep what is on trial |
 | `rollback` | | undo the trial; with none, back to the policies before the last change |
 | `check` | `<count> [<filter>...]` then the sources | compile policies, change nothing, and list those the filters choose |
