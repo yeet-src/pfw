@@ -30,6 +30,7 @@
 #   pfw hosts rm NAME          take one out
 #   pfw hosts tag TAG NAME...    mark machines, as prod or stage say: a deploy can be
 #   pfw hosts untag TAG NAME...  limited to a tag, and a tag can have settings of its own
+#   pfw hosts user NAME USER     log in to a machine as USER; - is your own username
 #   pfw hosts inventory tailscale [--tag TAG]
 #   pfw hosts inventory aws [--tag KEY=VALUE] [--region REGION] [--private]
 #                              what is out there, and which of it the fleet holds: changes nothing
@@ -250,6 +251,7 @@ help() {
 	row name 'pfw hosts rm NAME' 'take one out'
 	row name 'pfw hosts tag TAG NAME...' "tag machines; a name may be a pattern ('nginx-*')"
 	row name 'pfw hosts untag TAG NAME...' 'take the tag off them'
+	row name 'pfw hosts user NAME USER' 'log in to a machine as USER; - is your own username'
 	row name 'pfw hosts inventory tailscale' "the tailnet's Linux machines, and which the fleet holds"
 	row name 'pfw hosts inventory aws' 'the running EC2 instances, the same way'
 	row name 'pfw hosts import tailscale [NAME...]' "add them: all, the ones named ('nginx-*'), or --tag TAG"
@@ -2122,7 +2124,7 @@ __complete() {
 	hosts)
 		fleet=$(fleet_dir 2>/dev/null) || fleet=''
 		if [ $# -le 1 ]; then
-			offer add ls rm tag untag inventory import
+			offer add ls rm tag untag user inventory import
 		elif { [ "$1" = import ] || [ "$1" = inventory ]; } && [ $# -le 2 ]; then
 			offer tailscale aws
 		elif [ "$1" = inventory ]; then
@@ -2762,9 +2764,32 @@ inventory() {
 	[ -z "$fleet" ] || [ "$new" -eq 0 ] || say "$(note "$new not in the fleet: pfw hosts import $from${tag:+ --tag $tag}${region:+ --region $region}$only adds them")"
 }
 
-# Adds a setting of its own to a host that was just added, whose file holds
-# its group and nothing after.
-host_set() { printf '      %s: %s\n' "$2" "$3" >>"$fleet/inventory/$1.yml"; }
+# Gives a host a setting of its own, or with - takes it away. It goes at the
+# end of the host's own: what comes after in the file are its tags.
+host_set() {
+	made=$(mktemp)
+	awk -v key="$2" -v value="$3" '
+		function put() { if (value != "-") print "      " key ": " value; done = 1 }
+		/^[^ ]/ && n++ == 1 { put() }
+		index($0, "      " key ":") == 1 { next }
+		{ print }
+		END { if (!done) put() }
+	' "$fleet/inventory/$1.yml" >"$made"
+	cat "$made" >"$fleet/inventory/$1.yml"
+	rm -f "$made"
+}
+
+# The user a deploy logs in to a host as. An instance of AWS is asked again
+# what it would have said of itself when it was added.
+hosts_user() {
+	[ $# -eq 2 ] || usage
+	[ -f "$fleet/inventory/$1.yml" ] || die "no such host: $1"
+	case $2 in -) ;; '' | -* | *[!A-Za-z0-9._-]*) die "a user's name is letters, digits, dot, dash and underscore: ${2:-none was given}" ;; esac
+	host_set "$1" ansible_user "$2"
+	say "$(ok '✔') $(name "$1") $(label '=') $(value "$(host_where "$1")")"
+	scan=1
+	[ -z "$(host_field "$1" pfw_aws_instance)" ] || aws_interface "$1"
+}
 # What every host in $1 is told, by its group, else by all.yml.
 group_says() {
 	for each in "$1" all; do
@@ -2784,7 +2809,12 @@ aws_settle() {
 		host_set "$1" pfw_control_listen "$4"
 		say "$(ok '✔') $(label 'for the control page it listens at') $(value "$4")  $(note "its security group has to let the page's machine reach port 9477")"
 	fi
+	aws_interface "$1"
+}
 
+# Which interface its traffic arrives on, and whether that one's driver takes
+# pfw as it is: asked of the machine.
+aws_interface() {
 	[ -n "$scan" ] && [ -s "$fleet/known_hosts" ] || return 0
 	group=$(host_group "$1")
 	told=$(group_says "$group" pfw_interfaces)
@@ -2895,8 +2925,9 @@ hosts() {
 	ls) hosts_ls "$@" ;;
 	rm) hosts_rm "$@" ;;
 	tag | untag) hosts_tag "$action" "$@" ;;
+	user) hosts_user "$@" ;;
 	import) hosts_import "$@" || exit 1 ;;
-	*) die "no such hosts command: $action (add, ls, rm, tag, untag, inventory, import)" ;;
+	*) die "no such hosts command: $action (add, ls, rm, tag, untag, user, inventory, import)" ;;
 	esac
 }
 

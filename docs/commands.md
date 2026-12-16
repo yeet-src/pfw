@@ -470,6 +470,12 @@ Adds a machine, as `inventory/NAME.yml`.
 The machines: where each is, its group, whether it is a canary, and its
 tags. `--tag` lists only the machines with that tag.
 
+### `pfw hosts user NAME USER`
+
+Changes the user a deploy logs in to a machine as, as when SSH refused the
+one it was added with. `-` takes it away, and your own username is used. An
+AWS instance is then asked for its interface, as when it is added.
+
 ### `pfw hosts tag TAG NAME...`, `pfw hosts untag TAG NAME...`
 
 Marks machines with a tag of your own, or takes it off. A name may be a

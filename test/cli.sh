@@ -173,6 +173,15 @@ has 'hosts add takes tags' "$(pfw -C "$fleet" hosts add web-9 10.0.9.9 --group s
 has 'a tag is a group in the host'"'"'s file' "$(flat <"$fleet/inventory/web-9.yml")" 'prod:   hosts:     web-9: web:   hosts:     web-9:'
 has 'hosts tag marks the hosts named, by pattern too' "$(pfw -C "$fleet" hosts tag stage 'build-*' six | flat)" 'build-1 tagged stage ✔ six tagged stage'
 has 'tagging again says so and changes nothing' "$(pfw -C "$fleet" hosts tag stage six)" 'six is tagged stage already'
+pfw -C "$fleet" hosts user web-9 admin >/dev/null
+has 'hosts user changes who a deploy logs in as' "$(pfw -C "$fleet" hosts ls)" 'admin@10.0.9.9'
+has 'and leaves the tags after it' "$(flat <"$fleet/inventory/web-9.yml")" 'ansible_user: admin prod:'
+pfw -C "$fleet" hosts user web-9 ubuntu >/dev/null
+has 'once, when it is changed again' "$(grep -c ansible_user "$fleet/inventory/web-9.yml")" '1'
+pfw -C "$fleet" hosts user web-9 - >/dev/null
+lacks 'and - takes it away' "$(cat "$fleet/inventory/web-9.yml")" 'ansible_user'
+refuses 'a user that is not a name is refused' "a user's name is" pfw -C "$fleet" hosts user web-9 'a b'
+refuses 'a user of no machine is refused' 'no such host' pfw -C "$fleet" hosts user nope admin
 has 'hosts ls shows the tags' "$(pfw -C "$fleet" hosts ls)" 'servers, a canary'
 has 'hosts ls --tag lists the hosts with it' "$(pfw -C "$fleet" hosts ls --tag stage | flat)" 'build-1  10.0.4.20         internal  #stage   six      root@2001:db8::1  servers  #stage'
 has 'hosts untag takes it off' "$(pfw -C "$fleet" hosts untag stage build-1)" 'build-1 no longer tagged stage'
@@ -192,7 +201,7 @@ lacks 'and it is gone from the list' "$(pfw -C "$fleet" hosts ls)" 'six'
 refuses 'hosts rm of a host not there is refused' 'no such host' pfw -C "$fleet" hosts rm six
 refuses 'hosts outside a fleet says so' 'is not a fleet' pfw -C "$root" hosts ls
 refuses '-C goes with hosts only' 'goes with hosts' pfw -C "$fleet" remote ls
-has 'hosts offers its commands' "$(offers hosts '')" 'add ls rm tag untag inventory import'
+has 'hosts offers its commands' "$(offers hosts '')" 'add ls rm tag untag user inventory import'
 has 'hosts import offers where from' "$(offers hosts import '')" 'tailscale aws'
 has 'hosts import aws offers its options' "$(offers -C "$fleet" hosts import aws '')" '--tag --group --user --no-scan --dry-run --region --private'
 
