@@ -132,10 +132,10 @@
 			<span class="text-muted-foreground max-w-80 truncate text-sm">{run.task}</span>
 		{:else if run.ended.ok}
 			<span class="bg-good size-2 rounded-full"></span>
-			<span class="text-sm font-medium">{plan ? 'The plan' : 'The deploy'} finished</span>
+			<span class="font-medium">{plan ? 'The plan' : 'The deploy'} finished</span>
 		{:else}
 			<span class="bg-destructive size-2 rounded-full"></span>
-			<span class="text-sm font-medium">{plan ? 'The plan' : 'The deploy'} failed{bad ? ` on ${bad} ${bad === 1 ? 'machine' : 'machines'}` : ''}</span>
+			<span class="font-medium">{plan ? 'The plan' : 'The deploy'} failed{bad ? ` on ${bad} ${bad === 1 ? 'machine' : 'machines'}` : ''}</span>
 		{/if}
 
 		<!-- The outcomes, each a count and a filter. -->
@@ -159,7 +159,7 @@
 			{#if run.hosts.length > 6}
 				<Input class="h-8 w-44 font-mono text-xs" placeholder="find a machine" aria-label="Find a machine" bind:value={search} />
 			{/if}
-			<Button size="sm" variant="ghost" onclick={() => (raw = !raw)}>{raw ? 'Hide' : 'Show'} Ansible's output</Button>
+			<Button size="sm" variant="outline" onclick={() => (raw = !raw)}>{raw ? 'Hide' : 'Show'} full output</Button>
 		</div>
 	</div>
 
@@ -198,8 +198,8 @@
 						{#if many}<span class="text-muted-foreground max-w-[32rem] truncate font-mono text-xs">{hosts.map((host) => host.name).join(' ')}</span>{/if}
 					{/if}
 					{#if run.ended && told.is !== 'same'}
-						<button type="button" class="text-muted-foreground hover:text-foreground ml-auto text-xs" title="Set the limit above to {many ? 'these machines' : 'this machine'}" onclick={() => again(hosts)}>
-							limit to {many ? 'these' : 'it'}
+						<button type="button" class="text-muted-foreground hover:text-foreground ml-auto text-xs" title="Choose {many ? 'these machines' : 'this machine'} for the next plan or deploy" onclick={() => again(hosts)}>
+							select only {many ? 'these' : 'this one'}
 						</button>
 					{/if}
 				</div>
