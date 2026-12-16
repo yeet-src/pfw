@@ -32,7 +32,7 @@ export type Fleet = {
 	dir: string;
 	/** The fleet's own ID, which the machines it deploys to are marked with. */
 	id: string;
-	/** The pfw the fleet is kept with, this server's pfw, and what of pfw's tooling the fleet holds a copy of. */
+	/** The pfw the fleet uses, this server's pfw, and what of pfw's tooling the fleet holds a copy of. */
 	version: string;
 	pfw: string;
 	copies: string[];

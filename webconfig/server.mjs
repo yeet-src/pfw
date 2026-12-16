@@ -342,8 +342,8 @@ function follow(run, response, from = 0) {
 }
 function ansible(kind, limit, response, adopt) {
 	if (running) refuse(`a ${running.kind} is running already`);
-	// pfw runs its own playbooks on the fleet, at the version the fleet is
-	// kept with: this server holds no copy of them, and nor does the fleet.
+	// pfw runs its own playbooks on the fleet, at the version the fleet
+	// uses: this server holds no copy of them, and nor does the fleet.
 	const args = ['--no-color', '-C', FLEET, 'fleet', kind];
 	if (limit) {
 		if (!/^[A-Za-z0-9_.,:!&*-]+$/.test(limit) || limit.startsWith('-')) refuse('a limit is hosts, groups or tags, with commas between');
@@ -379,7 +379,7 @@ const routes = {
 			})
 	}),
 
-	// The tools the fleet is kept with on this machine, and whether each is
+	// The tools the fleet needs on this machine, and whether each is
 	// there and has the access it needs: `pfw fleet tools`, which `pfw doctor`
 	// prints too. Asked again no sooner than every minute, or when told to.
 	'GET /api/tools': async ({ query }) => {
@@ -514,7 +514,7 @@ const routes = {
 		return { said: `${branch} is on GitHub` };
 	},
 
-	// Which pfw the fleet is kept with: said, or with an older fleet's copy of
+	// Which pfw the fleet uses: said, or with an older fleet's copy of
 	// pfw's playbooks taken out as well.
 	'POST /api/version': async ({ body }) => {
 		await must(pfw(['fleet', 'version', word(body.version, 'the version')]));

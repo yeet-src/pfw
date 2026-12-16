@@ -378,14 +378,19 @@ has 'fleet origin names the repository' "$(pfw -C "$menu" fleet show)" 'origin	h
 pfw -C "$menu" fleet origin -
 has 'and - takes it away' "$(pfw -C "$menu" fleet show)" 'origin	'
 refuses 'fleet group refuses all, which is not a group' 'not a name for a group' pfw -C "$menu" fleet group all
-# A fleet holds what is its own, and says which pfw it is kept with.
+# A fleet holds what is its own, and says which pfw it uses.
 lacks 'a new fleet holds no copy of the playbooks' "$(ls "$menu")" 'playbooks'
 lacks 'nor of the role' "$(ls "$menu")" 'roles'
-has 'a new fleet says which pfw it is kept with' "$(pfw -C "$menu" fleet show)" 'version	dev'
+has 'a new fleet says which pfw it uses' "$(pfw -C "$menu" fleet show)" 'version	dev'
 has 'and holds no copy of the tooling' "$(pfw -C "$menu" fleet show | grep '^copies')" 'copies	'
 pfw -C "$menu" fleet version v9.9.9 >/dev/null
 has 'fleet version says another' "$(pfw -C "$menu" fleet version)" 'v9.9.9'
 has 'in all.yml, once' "$(grep -c '^pfw_version: ' "$menu/inventory/group_vars/all.yml")" '1'
+# A fleet from v0.12.0 or before has the line above it in older words.
+printf '%s\n' '# The pfw this fleet is kept with: the one that deploys it, and the one a' '# deploy installs on a machine. Moving to another is a commit that changes it.' >>"$menu/inventory/group_vars/all.yml"
+pfw -C "$menu" fleet version v9.9.8 >/dev/null
+lacks 'the older words above it are taken out' "$(cat "$menu/inventory/group_vars/all.yml")" 'kept with'
+has 'and what it says now is there once' "$(grep -c '^# The pfw this fleet uses' "$menu/inventory/group_vars/all.yml")" '1'
 refuses 'fleet version refuses what is not a version' 'is not one' pfw -C "$menu" fleet version latest
 pfw -C "$menu" fleet version dev >/dev/null
 # One made by an older pfw holds a copy of all of it: migrate takes it out.

@@ -758,18 +758,21 @@ knob() {
 # runs are pfw's, beside this script, and are not copied into a fleet: a
 # copy is as old as the day it was made, and nothing says so.
 #
-# So a fleet says which pfw it is kept with, `pfw_version` in its all.yml,
+# So a fleet says which pfw it uses, `pfw_version` in its all.yml,
 # and that one word is the role a deploy runs, the pfw that runs it, and the
 # pfw a deploy installs on a machine. Moving a fleet to a new pfw is a
 # commit that changes it.
-VERSION_SAID='# The pfw this fleet is kept with: the one that deploys it, and the one a
+VERSION_SAID='# The pfw this fleet uses: the one that deploys it, and the one a deploy
+# installs on a machine. Moving to another is a commit that changes it.'
+# What v0.12.0 and older wrote there, taken out when the version is set.
+VERSION_SAID_BEFORE='# The pfw this fleet is kept with: the one that deploys it, and the one a
 # deploy installs on a machine. Moving to another is a commit that changes it.'
 fleet_version() { yaml_scalar "$(group_file all)" pfw_version; }
 fleet_version_save() {
 	case $1 in v[0-9]*.[0-9]*.[0-9]* | dev) ;; *) die "a version is as a release is tagged, v0.8.1: $1 is not one" ;; esac
 	af=$(group_file all)
 	kept=$(mktemp)
-	yaml_without "$af" pfw_version | grep -vxF "$VERSION_SAID" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$kept"
+	yaml_without "$af" pfw_version | grep -vxF -e "$VERSION_SAID" -e "$VERSION_SAID_BEFORE" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$kept"
 	printf '\n%s\npfw_version: %s\n' "$VERSION_SAID" "$1" >>"$kept"
 	mv "$kept" "$af"
 }
@@ -785,12 +788,12 @@ fleet_version_check() {
 	mine=$(version)
 	if [ -z "$wanted" ]; then
 		if [ "$mine" = dev ]; then
-			die "this fleet does not say which pfw it is kept with: pfw fleet version vX.Y.Z names a release, and pfw fleet migrate vX.Y.Z moves an older fleet over"
+			die "this fleet does not say which pfw it uses: pfw fleet version vX.Y.Z names a release, and pfw fleet migrate vX.Y.Z moves an older fleet over"
 		fi
-		die "this fleet does not say which pfw it is kept with: pfw fleet version ${mine} says this one, and pfw fleet migrate moves an older fleet over"
+		die "this fleet does not say which pfw it uses: pfw fleet version ${mine} says this one, and pfw fleet migrate moves an older fleet over"
 	fi
 	[ "$mine" != dev ] || return 0
-	[ "$wanted" = "$mine" ] || die "this fleet is kept with pfw $wanted, and this is pfw $mine: deploy with that one, or move the fleet with pfw fleet version $mine and commit it"
+	[ "$wanted" = "$mine" ] || die "this fleet uses pfw $wanted, and this is pfw $mine: deploy with that one, or move the fleet with pfw fleet version $mine and commit it"
 }
 
 # A playbook of pfw's, run on the fleet's inventory from the fleet's
@@ -857,7 +860,7 @@ fleet_mon() {
 }
 
 # A fleet made by an older pfw holds a copy of the tooling. This takes the
-# copy out and says which pfw the fleet is kept with. A copy that differs
+# copy out and says which pfw the fleet uses. A copy that differs
 # from pfw's is older, far more often than it is changed on purpose, and the
 # two cannot be told apart: so all of it goes, and --keep NAME leaves one
 # part, which is then used before pfw's. Nothing is committed: git shows
@@ -880,7 +883,7 @@ fleet_migrate() {
 		shift
 	done
 	[ -n "$to" ] || to=$(version)
-	[ "$to" != dev ] || die "this pfw runs from its source tree and has no version: say which the fleet is kept with, as pfw fleet migrate v0.8.1"
+	[ "$to" != dev ] || die "this pfw runs from its source tree and has no version: say which the fleet uses, as pfw fleet migrate v0.8.1"
 	# A name that is no part of the copy is a typo, and would leave nothing:
 	# refused before anything is taken out.
 	migrate_copy=" $(fleet_copies | tr '\n' ' ' | sed 's/ $//')"
@@ -904,7 +907,7 @@ fleet_migrate() {
 	fleet_workflows "$template"
 	fleet_version_save "$to"
 	fleet_id_ensure >/dev/null
-	say "$(ok '✔') $(label 'this fleet is kept with pfw') $(strong "$to")"
+	say "$(ok '✔') $(label 'this fleet uses pfw') $(strong "$to")"
 	[ -z "$gone" ] || say "  $(note "taken out, for pfw's own:$gone")"
 	[ -z "$left" ] || say "$(warn '▲') $(label 'left, as asked:')$(value "$left")  $(note 'a role or a module the fleet holds is used before pfw'"'"'s')"
 	say "  $(note 'git status shows what changed: commit it')"
@@ -1546,12 +1549,12 @@ doctor() {
 		done
 	fi
 
-	# In a fleet's directory: what the fleet is kept with, from here.
+	# In a fleet's directory: the pfw the fleet uses, from here.
 	if fleet=$(fleet_dir 2>/dev/null); then
 		section 'the fleet here'
 		good 'fleet' "$fleet"
-		doctor_kept_with=$(fleet_version)
-		if [ -n "$doctor_kept_with" ]; then good 'kept with' "pfw $doctor_kept_with"; else warned 'kept with' 'no pfw_version: a plan or a deploy is refused' 'pfw fleet migrate'; fi
+		doctor_version=$(fleet_version)
+		if [ -n "$doctor_version" ]; then good 'version' "pfw $doctor_version"; else warned 'version' 'no pfw_version: a plan or a deploy is refused' 'pfw fleet migrate'; fi
 		doctor_copy=$(fleet_copies | tr '\n' ' ' | sed 's/ $//')
 		[ -z "$doctor_copy" ] || warned 'own copy' "$doctor_copy" "used before pfw's own; pfw fleet migrate takes it out"
 		tools=$(fleet_tools)
@@ -2515,7 +2518,7 @@ hosts_ls() {
 # a word about it, with tabs between.
 # Each asks the tool the person already uses, with the access it already has.
 
-# What a fleet is kept with, on the machine that holds its repository: the
+# What a fleet needs, on the machine that holds its repository: the
 # tools `pfw menuconfig` and `pfw webconfig` run, and whether each is there
 # and has the access it needs. A line each, with tabs between:
 #
@@ -3840,7 +3843,7 @@ menu_to_web() {
 #
 #   fleet      DIR
 #   id         ID                 the fleet's own, which its machines are marked with
-#   version    VERSION            the pfw the fleet is kept with, or nothing
+#   version    VERSION            the pfw the fleet uses, or nothing
 #   pfw        VERSION            this pfw
 #   copies     NAMES              the tooling of pfw's the fleet holds a copy of
 #   control    MACHINE            the machine that serves the control page

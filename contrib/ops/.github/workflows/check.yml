@@ -4,8 +4,8 @@ name: check
 # for a branch of this repository, the plan against every machine.
 #
 # These workflows are the one part of pfw's tooling a fleet holds a copy of,
-# since GitHub reads them here. They do little: fetch the pfw the fleet is
-# kept with, and have it do the work.
+# since GitHub reads them here. They do little: fetch the pfw the fleet
+# uses, and have it do the work.
 on:
   pull_request:
 
@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The playbooks a deploy runs are pfw's own, at the version this fleet is
-      # kept with: fetched here, so the runner needs nothing of pfw beforehand.
+      # The playbooks a deploy runs are pfw's own, at the version this fleet
+      # uses: fetched here, so the runner needs nothing of pfw beforehand.
       # The variable PFW_PACKAGE names a build of pfw to run in its place, as
       # the URL of its pfw.tar.gz: one not released yet. A release asset of this
       # repository is fetched with the job's token, at its API URL
@@ -74,8 +74,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # The playbooks a deploy runs are pfw's own, at the version this fleet is
-      # kept with: fetched here, so the runner needs nothing of pfw beforehand.
+      # The playbooks a deploy runs are pfw's own, at the version this fleet
+      # uses: fetched here, so the runner needs nothing of pfw beforehand.
       # The variable PFW_PACKAGE names a build of pfw to run in its place, as
       # the URL of its pfw.tar.gz: one not released yet. A release asset of this
       # repository is fetched with the job's token, at its API URL
