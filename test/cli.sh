@@ -212,6 +212,11 @@ JSON
 STUB
 cat >"$root/stub/aws" <<'STUB'
 #!/bin/sh
+case $* in
+*describe-regions*) printf 'eu-west-1\tus-west-1\tap-east-1\n'; exit ;;
+*'--region ap-east-1'*) echo 'You are not authorized' >&2; exit 254 ;;
+*'--region us-west-1'*) printf 'i-0ccc\tapi-1\t198.51.100.9\t10.1.1.9\n'; exit ;;
+esac
 printf '%s\n' "$*" >"$(dirname "$0")/aws.args"
 printf 'i-0aaa\tapi-1\t198.51.100.7\t10.0.1.7\n'
 printf 'i-0bbb\tNone\tNone\t10.0.1.8\n'
@@ -255,6 +260,11 @@ pfw -C "$fleet" hosts rm i-0bbb >/dev/null
 said=$(lists -C "$fleet" hosts inventory aws)
 has 'one the fleet does not hold has nothing after it' "$(printf '%s\n' "$said" | sed -n 2p)" 'i-0bbb  10.0.1.8      i-0bbb'
 has 'and inventory says how to add it' "$said" '1 not in the fleet: pfw hosts import aws adds them'
+said=$(lists -C "$fleet" hosts inventory aws --region all 2>&1)
+has 'every region is asked, and each instance says which it is in' "$said" 'i-0bbb  eu-west-1'
+has 'names shared between regions are told apart' "$said" '198.51.100.9  i-0ccc  us-west-1'
+has 'a region that does not answer is said, and the rest are listed' "$said" 'aws did not answer for ap-east-1'
+has 'fleet found says them for the page' "$(lists -C "$fleet" fleet found aws --region all | tr '\t' ' ')" 'missed ap-east-1'
 has 'inventory needs no fleet' "$(cd "$root" && lists hosts inventory aws | flat)" 'api-1   198.51.100.7  i-0aaa   i-0bbb  10.0.1.8      i-0bbb'
 if command -v jq >/dev/null 2>&1; then
 	said=$(lists -C "$fleet" hosts inventory tailscale)

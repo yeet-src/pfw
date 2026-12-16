@@ -521,6 +521,8 @@ when it has none, at its public address. `--private` takes the private
 address instead, which is also used for an instance with no public one.
 `--tag role=edge` takes only the instances with that tag. It asks the `aws`
 command, with the account and the region that is set up to use.
+`--region all` asks every region the account has, and says which did not
+answer.
 
 Instances that share a name get the end of their id after it:
 `web-aaaa111`. One that is in the fleet is known by its id, also once its
