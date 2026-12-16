@@ -1,7 +1,7 @@
 <script lang="ts">
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import RadarIcon from '@lucide/svelte/icons/radar';
-	import ShieldIcon from '@lucide/svelte/icons/shield-check';
+	import Logo from '#lib/components/Logo.svelte';
 	import { fleet } from '#lib/fleet.svelte.js';
 
 	// With several firewalls: all of them at once, or one.
@@ -14,10 +14,7 @@
 </script>
 
 <header class="flex flex-wrap items-center gap-x-5 gap-y-3">
-	<div class="flex items-center gap-2.5">
-		<span class="bg-primary text-primary-foreground grid size-9 place-items-center rounded-lg"><ShieldIcon class="size-5" /></span>
-		<h1 class="text-base font-semibold tracking-tight">pfw</h1>
-	</div>
+	<Logo />
 
 	<nav class="bg-muted flex flex-wrap gap-1 rounded-lg p-1" aria-label="Views">
 		{#each fleet.several ? tabs : [{ name: null, label: 'Firewall' }] as tab (tab.name)}

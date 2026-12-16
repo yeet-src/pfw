@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import ShieldIcon from '@lucide/svelte/icons/shield-check';
+	import Logo from '#lib/components/Logo.svelte';
 	import UnplugIcon from '@lucide/svelte/icons/unplug';
 	import ControlPage from '#lib/components/webconfig/ControlPage.svelte';
 	import Deploy from '#lib/components/webconfig/Deploy.svelte';
@@ -30,10 +30,7 @@
 
 <main class="mx-auto grid max-w-6xl gap-5 p-4 sm:p-6">
 	<header class="flex flex-wrap items-center gap-x-5 gap-y-3">
-		<div class="flex items-center gap-2.5">
-			<span class="bg-primary text-primary-foreground grid size-9 place-items-center rounded-lg"><ShieldIcon class="size-5" /></span>
-			<h1 class="text-base font-semibold tracking-tight">pfw</h1>
-		</div>
+		<Logo />
 
 		<nav class="bg-muted flex flex-wrap gap-1 rounded-lg p-1" aria-label="Menus">
 			{#each TABS as [id, label] (id)}
