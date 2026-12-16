@@ -2799,7 +2799,11 @@ aws_settle() {
 		;;
 	esac
 	case $(printf '%s\n' "$told" | grep -c .) in
-	0) ;;
+	0)
+		# A group just made says none, and pfw would not be on its traffic.
+		host_set "$1" pfw_interfaces "[$iface]"
+		say "$(ok '✔') $(label 'its interface is') $(value "$iface")"
+		;;
 	1)
 		[ "$told" = "$iface" ] || {
 			host_set "$1" pfw_interfaces "[$iface]"
