@@ -8,7 +8,7 @@ a tag can have a file there too, and
 otherwise.
 
 ```sh
-pfw hosts add edge-1 deploy@203.0.113.10 --group edge --canary
+pfw hosts add edge-1 deploy@203.0.113.10 --group servers --canary
 pfw hosts ls
 pfw hosts rm edge-1
 pfw hosts tag prod edge-1

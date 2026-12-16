@@ -37,8 +37,8 @@ pfw new fleet
 
 ```
 ✔ a fleet at fleet
-  pfw -C fleet hosts add NAME [USER@]ADDRESS --group edge  add a machine
-  inventory/group_vars/edge.yml  what the edge group runs
+  pfw -C fleet hosts add NAME [USER@]ADDRESS --group servers  add a machine
+  inventory/group_vars/servers.yml  what the servers group runs
   README.md  the deploy, and what GitHub needs
 ```
 
@@ -48,7 +48,7 @@ with nothing committed, on the branch your git starts a repository on:
 ```
 inventory/NAME.yml               a machine: its group and where SSH finds it
 inventory/group_vars/all.yml     what every machine has: the trial, the remotes
-inventory/group_vars/edge.yml    what the example group, edge, runs
+inventory/group_vars/servers.yml what the example group, servers, runs
 policies/                        the fleet's own policies, with an example
 known_hosts                      each machine's SSH host key
 playbooks/                       deploy, status, rollback
@@ -76,7 +76,7 @@ On a terminal the menus are full-screen and read as the kernel's
 
 ```
       Machines (2)  --->
-      Groups: what the machines run (edge)  --->
+      Groups: what the machines run (servers)  --->
       Remotes: where policies come from (rules)  --->
       GitHub: deploys from Actions (ubuntu-latest)  --->
       Plan: show what a deploy would change
@@ -127,7 +127,7 @@ at a time:
 ```
 pfw fleet configuration  The fleet at /home/you/fleet. ...
   1      Machines (0)  --->
-  2      Groups: what the machines run (edge)  --->
+  2      Groups: what the machines run (servers)  --->
   ...
   q      quit
 

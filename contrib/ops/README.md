@@ -44,7 +44,7 @@ AGENTS.md                        how an agent adds a rule
 ## What a group runs
 
 ```yaml
-# inventory/group_vars/edge.yml
+# inventory/group_vars/servers.yml
 pfw_interfaces: [eth0]
 pfw_shadow: true                  # shadow mode: counted, nothing blocked. false enforces
 pfw_default: http/scrapers.pfc    # a path under policies/, or REMOTE:PATH
@@ -239,7 +239,7 @@ From a checkout, with `ansible-core` installed:
 ```sh
 ansible-playbook playbooks/deploy.yml --check --diff   # the plan
 ansible-playbook playbooks/deploy.yml                  # deploy
-ansible-playbook playbooks/deploy.yml --limit edge     # one group, tag or host
+ansible-playbook playbooks/deploy.yml --limit servers  # one group, tag or host
 ansible-playbook playbooks/status.yml
 ansible-playbook playbooks/rollback.yml --limit edge-1
 python3 -m unittest discover -s tests                  # the planner's tests

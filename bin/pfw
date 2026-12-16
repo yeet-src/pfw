@@ -2280,8 +2280,8 @@ new_fleet() {
 	fleet_version_save "$(version)"
 
 	say "$(ok '✔') $(label 'a fleet at') $(value "$1")"
-	say "  $(note "pfw -C $1 hosts add NAME [USER@]ADDRESS --group edge")  add a machine"
-	say "  $(note 'inventory/group_vars/edge.yml')  what the edge group runs"
+	say "  $(note "pfw -C $1 hosts add NAME [USER@]ADDRESS --group servers")  add a machine"
+	say "  $(note 'inventory/group_vars/servers.yml')  what the servers group runs"
 	say "  $(note 'pfw fleet plan')  what a deploy would change"
 }
 

@@ -501,7 +501,7 @@ id, and whether the fleet already holds it. It works outside a fleet too,
 and then says nothing about one.
 
 ```
-  web-1  web-1.tail1.ts.net  edge  in the fleet, in edge
+  web-1  web-1.tail1.ts.net  edge  in the fleet, in servers
   db-1   100.64.0.3          offline
 1 not in the fleet: pfw hosts import tailscale adds them
 ```

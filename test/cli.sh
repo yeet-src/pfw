@@ -150,40 +150,40 @@ if [ -d /sys/class/net ]; then has 'attach offers the interfaces' " $(offers att
 # --no-scan, so no machine is asked for its SSH host key.
 fleet="$root/fleet"
 has 'new makes a fleet' "$(pfw new "$fleet")" 'a fleet at'
-for made in inventory/group_vars/edge.yml policies/http/scrapers.pfc .github/workflows/deploy.yml AGENTS.md .git/HEAD; do
+for made in inventory/group_vars/servers.yml policies/http/scrapers.pfc .github/workflows/deploy.yml AGENTS.md .git/HEAD; do
 	if [ -e "$fleet/$made" ]; then pass "the fleet has $made"; else fail "the fleet has no $made"; fi
 done
 refuses 'new leaves a directory that holds something alone' 'not empty' pfw new "$fleet"
 has 'a fleet starts with no hosts' "$(pfw -C "$fleet" hosts ls)" 'no hosts'
-has 'hosts add says where the host is and its group' "$(pfw -C "$fleet" hosts add edge-1 deploy@203.0.113.10:2222 --canary --no-scan)" 'edge-1 = deploy@203.0.113.10:2222  in edge, a canary'
-has 'a host is a file Ansible reads' "$(flat <"$fleet/inventory/edge-1.yml")" 'edge:   hosts:     edge-1:       ansible_host: 203.0.113.10       ansible_user: deploy       ansible_port: 2222 canary:   hosts:     edge-1:'
+has 'hosts add says where the host is and its group' "$(pfw -C "$fleet" hosts add edge-1 deploy@203.0.113.10:2222 --canary --no-scan)" 'edge-1 = deploy@203.0.113.10:2222  in servers, a canary'
+has 'a host is a file Ansible reads' "$(flat <"$fleet/inventory/edge-1.yml")" 'servers:   hosts:     edge-1:       ansible_host: 203.0.113.10       ansible_user: deploy       ansible_port: 2222 canary:   hosts:     edge-1:'
 has 'a group not there yet is made, in shadow mode' "$(pfw -C "$fleet" hosts add build-1 10.0.4.20 --group internal --no-scan)" 'a new group: inventory/group_vars/internal.yml'
 has 'the new group is in shadow mode' "$(cat "$fleet/inventory/group_vars/internal.yml")" 'pfw_shadow: true'
-has 'hosts ls lists them with their groups' "$(pfw -C "$fleet" hosts ls | flat)" 'build-1  10.0.4.20                 internal   edge-1   deploy@203.0.113.10:2222  edge, a canary'
+has 'hosts ls lists them with their groups' "$(pfw -C "$fleet" hosts ls | flat)" 'build-1  10.0.4.20                 internal   edge-1   deploy@203.0.113.10:2222  servers, a canary'
 has 'hosts finds the fleet from inside it' "$(cd "$fleet/policies" && pfw hosts ls)" 'edge-1'
-has 'an IPv6 address has no port taken from it' "$(pfw -C "$fleet" hosts add six root@2001:db8::1 --group edge --no-scan)" 'six = root@2001:db8::1  in edge'
+has 'an IPv6 address has no port taken from it' "$(pfw -C "$fleet" hosts add six root@2001:db8::1 --group servers --no-scan)" 'six = root@2001:db8::1  in servers'
 refuses 'two groups, and none said, is refused' 'say which group' pfw -C "$fleet" hosts add other 10.0.4.21 --no-scan
 refuses 'a host is added once' 'already a host named edge-1' pfw -C "$fleet" hosts add edge-1 10.0.0.1 --no-scan
-refuses 'a host name Ansible keeps is refused' 'keeps for itself' pfw -C "$fleet" hosts add all 10.0.0.1 --group edge --no-scan
-refuses 'a host name with a slash is refused' "a host's name is" pfw -C "$fleet" hosts add ../x 10.0.0.1 --group edge --no-scan
+refuses 'a host name Ansible keeps is refused' 'keeps for itself' pfw -C "$fleet" hosts add all 10.0.0.1 --group servers --no-scan
+refuses 'a host name with a slash is refused' "a host's name is" pfw -C "$fleet" hosts add ../x 10.0.0.1 --group servers --no-scan
 refuses 'a group name with a dash is refused' "a group's name is" pfw -C "$fleet" hosts add y 10.0.0.1 --group my-group --no-scan
-refuses 'a port that is not a number is refused' 'a port is a number' pfw -C "$fleet" hosts add y 10.0.0.1:ssh --group edge --no-scan
+refuses 'a port that is not a number is refused' 'a port is a number' pfw -C "$fleet" hosts add y 10.0.0.1:ssh --group servers --no-scan
 # Tags: marks of the person's own, each a group Ansible can be limited to.
-has 'hosts add takes tags' "$(pfw -C "$fleet" hosts add web-9 10.0.9.9 --group edge --tag prod,web --no-scan)" 'web-9 = 10.0.9.9  in edge  #prod #web'
+has 'hosts add takes tags' "$(pfw -C "$fleet" hosts add web-9 10.0.9.9 --group servers --tag prod,web --no-scan)" 'web-9 = 10.0.9.9  in servers  #prod #web'
 has 'a tag is a group in the host'"'"'s file' "$(flat <"$fleet/inventory/web-9.yml")" 'prod:   hosts:     web-9: web:   hosts:     web-9:'
 has 'hosts tag marks the hosts named, by pattern too' "$(pfw -C "$fleet" hosts tag stage 'build-*' six | flat)" 'build-1 tagged stage ✔ six tagged stage'
 has 'tagging again says so and changes nothing' "$(pfw -C "$fleet" hosts tag stage six)" 'six is tagged stage already'
-has 'hosts ls shows the tags' "$(pfw -C "$fleet" hosts ls)" 'edge, a canary'
-has 'hosts ls --tag lists the hosts with it' "$(pfw -C "$fleet" hosts ls --tag stage | flat)" 'build-1  10.0.4.20         internal  #stage   six      root@2001:db8::1  edge  #stage'
+has 'hosts ls shows the tags' "$(pfw -C "$fleet" hosts ls)" 'servers, a canary'
+has 'hosts ls --tag lists the hosts with it' "$(pfw -C "$fleet" hosts ls --tag stage | flat)" 'build-1  10.0.4.20         internal  #stage   six      root@2001:db8::1  servers  #stage'
 has 'hosts untag takes it off' "$(pfw -C "$fleet" hosts untag stage build-1)" 'build-1 no longer tagged stage'
 lacks 'and the file no longer has it' "$(cat "$fleet/inventory/build-1.yml")" 'stage'
 has 'the rest of the file is as it was' "$(flat <"$fleet/inventory/build-1.yml")" 'internal:   hosts:     build-1:       ansible_host: 10.0.4.20'
 has 'a tag nothing has lists nothing' "$(pfw -C "$fleet" hosts ls --tag nope)" 'no host is tagged nope'
-refuses 'a group is not a tag as well' 'cannot be a tag as well' pfw -C "$fleet" hosts tag edge six
+refuses 'a group is not a tag as well' 'cannot be a tag as well' pfw -C "$fleet" hosts tag servers six
 refuses 'a tag is not a group as well' 'cannot be a group as well' pfw -C "$fleet" hosts add z 10.0.0.9 --group prod --no-scan
 refuses 'a tag with a dash is refused' 'a tag is letters' pfw -C "$fleet" hosts tag my-tag six
 refuses 'tagging a host not there is refused' 'no host is named nobody' pfw -C "$fleet" hosts tag prod nobody
-has 'a tag with settings of its own is not a group to put hosts in' "$(printf 'pfw_shadow: false\n' >"$fleet/inventory/group_vars/prod.yml" && offers -C "$fleet" hosts add x --group '')" 'edge internal'
+has 'a tag with settings of its own is not a group to put hosts in' "$(printf 'pfw_shadow: false\n' >"$fleet/inventory/group_vars/prod.yml" && offers -C "$fleet" hosts add x --group '')" 'internal servers'
 has 'hosts tag offers the tags, then the hosts' "$(offers -C "$fleet" hosts tag '' | flat) / $(offers -C "$fleet" hosts tag prod '' | flat)" 'canary prod stage web / build-1 edge-1 six web-9'
 pfw -C "$fleet" hosts rm web-9 >/dev/null
 
@@ -274,7 +274,7 @@ refuses 'an import from somewhere else is refused' 'tailscale or aws' imports gc
 refuses '--region goes with aws' 'go with aws' imports tailscale --region eu-west-1 --group cloud
 has 'hosts rm offers the hosts' " $(offers -C "$fleet" hosts rm '') " ' build-1 '
 has 'hosts add offers its options' "$(offers -C "$fleet" hosts add '')" '--group --tag --canary --no-scan'
-has 'hosts add --group offers the groups' "$(offers -C "$fleet" hosts add x --group '')" 'edge internal'
+has 'hosts add --group offers the groups' "$(offers -C "$fleet" hosts add x --group '')" 'prod servers'
 
 lacks 'a new fleet holds no copy of the monitoring: pfw fleet mon runs pfw'"'"'s' "$(ls "$fleet")" 'mon'
 has 'pfw has a dashboard of the whole fleet, which is JSON' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uid"])' "$here/contrib/ops/mon/grafana/dashboards/fleet.json" 2>&1)" 'pfw-fleet'
@@ -291,38 +291,38 @@ has 'menuconfig makes the fleet when it is not there' "$(answers "$menu" q)" 'a 
 mkdir -p "$root/upstream/http" && printf '// @description Resets crawlers.\n// @knob port The port to guard.\n' >"$root/upstream/http/crawlers.pfc"
 (cd "$root/upstream" && git init --quiet && git add -A && git -c user.name=t -c user.email=t@example.invalid commit --quiet -m rules)
 sed -e "s|^\(    url: \).*|\1$root/upstream|" -e '/^    ref: /d' "$menu/inventory/group_vars/all.yml" >"$menu/all.next" && mv "$menu/all.next" "$menu/inventory/group_vars/all.yml"
-said=$(answers 1 a web-1 deploy@10.0.0.1 edge prod b q)
+said=$(answers 1 a web-1 deploy@10.0.0.1 servers prod b q)
 has 'the policies of a remote of the fleet are offered, fetched for it' "$(answers 2 1 4 b b b q)" 'rules:http/crawlers.pfc  Resets crawlers.'
 has 'self-hosted is a runner to choose' "$(answers 4 2 b b q)" 'self-hosted  a runner of yours'
 answers 4 2 s b q >/dev/null
 has 'and choosing it sets every workflow' "$(grep -h 'runs-on' "$menu"/.github/workflows/*.yml | sort -u | flat)" 'runs-on: self-hosted'
 answers 4 2 u b q >/dev/null
-has 'a machine is added from the menu' "$said" 'web-1 = deploy@10.0.0.1  in edge  #prod'
-has 'a new fleet is in shadow mode' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_shadow: true'
-lacks 'a new fleet has no health URL: it may have no site' "$(grep -v '^#' "$menu/inventory/group_vars/edge.yml")" 'pfw_health_urls'
+has 'a machine is added from the menu' "$said" 'web-1 = deploy@10.0.0.1  in servers  #prod'
+has 'a new fleet is in shadow mode' "$(cat "$menu/inventory/group_vars/servers.yml")" 'pfw_shadow: true'
+lacks 'a new fleet has no health URL: it may have no site' "$(grep -v '^#' "$menu/inventory/group_vars/servers.yml")" 'pfw_health_urls'
 answers 2 1 1 2 5m 3 'eth0 eth1' 4 1 6 a rules:http/crawlers.pfc udp/53 '' '' 6 a http/scrapers.pfc '' 10.1.2.3 eth1 7 1 port 443 7 2 port 8080 8 c 'pfw status' b b q >/dev/null
-edge=$(flat <"$menu/inventory/group_vars/edge.yml")
+edge=$(flat <"$menu/inventory/group_vars/servers.yml")
 has 'a group is set to enforce, with its trial and interfaces' "$edge" 'pfw_shadow: false pfw_trial: 5m pfw_interfaces: [eth0, eth1] pfw_default: http/scrapers.pfc'
 has 'routes are written with only the parts they name' "$edge" 'pfw_routes:   - policy: rules:http/crawlers.pfc     port: udp/53   - policy: http/scrapers.pfc     dst: 10.1.2.3     iface: eth1'
 has 'knobs are written by policy' "$edge" 'pfw_knobs:   http/scrapers.pfc:     port: 443   rules:http/crawlers.pfc:     port: 8080'
 has 'a health command is added' "$edge" 'pfw_health_commands:   - "pfw status"'
-has 'what the menu does not know is kept' "$(printf 'ansible_group_priority: 10\n' >>"$menu/inventory/group_vars/edge.yml" && answers 2 1 2 7m b b q >/dev/null && cat "$menu/inventory/group_vars/edge.yml")" 'ansible_group_priority: 10'
+has 'what the menu does not know is kept' "$(printf 'ansible_group_priority: 10\n' >>"$menu/inventory/group_vars/servers.yml" && answers 2 1 2 7m b b q >/dev/null && cat "$menu/inventory/group_vars/servers.yml")" 'ansible_group_priority: 10'
 answers 2 1 6 1 b b q >/dev/null
-edge=$(flat <"$menu/inventory/group_vars/edge.yml")
+edge=$(flat <"$menu/inventory/group_vars/servers.yml")
 lacks 'a route is removed by its number' "$edge" 'udp/53'
 lacks 'and the knobs of a policy that left go with it' "$edge" 'rules:http/crawlers.pfc'
 has 'the menu shows what a group runs' "$(answers 2 1 b b q)" '(http/scrapers.pfc) Default policy'
 has 'a flag reads as the kernel writes one' "$(answers 2 1 b b q)" '[ ] Shadow mode'
 rm -rf "$menu/policies/census"
 said=$(answers 2 1 9 b b q)
-edge=$(flat <"$menu/inventory/group_vars/edge.yml")
+edge=$(flat <"$menu/inventory/group_vars/servers.yml")
 has 'a group is given a census' "$edge" 'pfw_census: true'
 has 'and the tap the census copies packets with is put in the fleet' "$(cat "$menu/policies/census/tap.pfc")" 'sample(1514, "census")'
 has 'which the menu says' "$said" 'policies/census/tap.pfc is new in this fleet'
 has 'the menu shows that a group counts' "$(answers 2 1 b b q)" '[*] Census'
-printf 'pfw_agent_every: 15\npfw_alert_channel: "#alerts"\npfw_alert_rate: 20\n' >>"$menu/inventory/group_vars/edge.yml"
+printf 'pfw_agent_every: 15\npfw_alert_channel: "#alerts"\npfw_alert_rate: 20\n' >>"$menu/inventory/group_vars/servers.yml"
 answers 2 1 9 b b q >/dev/null
-lacks 'and it is taken away, with the keys of the alarm and the agent there once were' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_alert\|pfw_census\|pfw_agent'
+lacks 'and it is taken away, with the keys of the alarm and the agent there once were' "$(cat "$menu/inventory/group_vars/servers.yml")" 'pfw_alert\|pfw_census\|pfw_agent'
 answers 2 n stage b b q >/dev/null
 has 'a new group is made, in shadow mode' "$(cat "$menu/inventory/group_vars/stage.yml")" 'pfw_shadow: true'
 answers 3 a mine https://example.invalid/x.git 12345678 b q >/dev/null
@@ -334,7 +334,7 @@ answers 4 2 self-hosted b q >/dev/null
 has 'every workflow runs where the menu says' "$(grep -h 'runs-on' "$menu"/.github/workflows/*.yml | sort -u | flat)" 'runs-on: self-hosted'
 has 'the deploy key needs gh and a repository, and says how by hand' "$(answers 4 3 b q)" 'gh secret set PFW_DEPLOY_KEY'
 has 'tagging from the menu' "$(answers 1 t stage 'web-*' b q)" 'web-1 tagged stage'
-has 'an import from the menu is shown before it is made' "$(answers 1 i aws '' admin edge n b q)" 'would add api-1 = admin@198.51.100.7'
+has 'an import from the menu is shown before it is made' "$(answers 1 i aws '' admin servers n b q)" 'would add api-1 = admin@198.51.100.7'
 lacks 'and is not made unless agreed to' "$(pfw -C "$menu" hosts ls)" 'api-1'
 has 'the commit is made from the menu' "$(cd "$menu" && git config user.name t && git config user.email t@example.invalid && answers 7 '' q)" 'committed'
 answers 8 web-9 q >/dev/null
@@ -356,18 +356,18 @@ refuses 'menuconfig has no --json' 'no --json' pfw --json menuconfig "$menu"
 shown=$(pfw -C "$menu" fleet show)
 has 'fleet show says where the fleet is' "$shown" "fleet	$menu"
 has 'and names each machine' "$shown" 'machine	'
-has 'and each group, with what its file says' "$shown" 'group	edge	group	yes'
+has 'and each group, with what its file says' "$shown" 'group	servers	group	yes'
 has 'and each policy there is to choose' "$shown" 'policy	http/scrapers.pfc	'
-printf 'set\tshadow\ttrue\nset\ttrial\t5m\nset\tinterfaces\teth0 eth1\nset\tdefault\thttp/scrapers.pfc\nroute\thttp/scrapers.pfc|8443|||\nknob\thttp/scrapers.pfc\tport\t8080\nknob\tgone.pfc\tport\t1\ncommand\tpfw status\n' | pfw -C "$menu" fleet group edge >/dev/null
-written=$(cat "$menu/inventory/group_vars/edge.yml")
+printf 'set\tshadow\ttrue\nset\ttrial\t5m\nset\tinterfaces\teth0 eth1\nset\tdefault\thttp/scrapers.pfc\nroute\thttp/scrapers.pfc|8443|||\nknob\thttp/scrapers.pfc\tport\t8080\nknob\tgone.pfc\tport\t1\ncommand\tpfw status\n' | pfw -C "$menu" fleet group servers >/dev/null
+written=$(cat "$menu/inventory/group_vars/servers.yml")
 has 'fleet group writes the group as the menus would' "$written" 'pfw_interfaces: [eth0, eth1]'
 has 'with its routes' "$written" '    port: 8443'
 has 'and its knobs' "$written" '    port: 8080'
 lacks 'but not a knob of a policy that has no place' "$written" 'gone.pfc'
-has 'and fleet show reads it back' "$(pfw -C "$menu" fleet show)" 'route	edge	http/scrapers.pfc|8443|||'
-said=$(printf 'set\ttrial\tsoon\n' | pfw -C "$menu" fleet group edge 2>&1 || true)
+has 'and fleet show reads it back' "$(pfw -C "$menu" fleet show)" 'route	servers	http/scrapers.pfc|8443|||'
+said=$(printf 'set\ttrial\tsoon\n' | pfw -C "$menu" fleet group servers 2>&1 || true)
 has 'fleet group refuses a trial that is not one' "$said" 'a trial is a number'
-has 'and leaves the file as it was' "$(cat "$menu/inventory/group_vars/edge.yml")" 'pfw_trial: 5m'
+has 'and leaves the file as it was' "$(cat "$menu/inventory/group_vars/servers.yml")" 'pfw_trial: 5m'
 refuses 'fleet found lists a tailnet or AWS, and nothing else' 'takes tailscale or aws' pfw -C "$menu" fleet found gcp
 refuses 'fleet found aws refuses an option it does not know' 'takes --region' pfw -C "$menu" fleet found aws --nope
 pfw -C "$menu" fleet runner self-hosted
@@ -519,10 +519,10 @@ has 'and keeps them' "$(at web-aaaa111 | flat)" 'pfw_interfaces: [ens5]       pf
 # The setting that lets a deploy change an interface, through both menus.
 fleet_of=$root/fits
 pfw new "$fleet_of" >/dev/null 2>&1
-fits=$fleet_of/inventory/group_vars/edge.yml
-printf 'set\tinterfaces\tens5\nset\tfit\ttrue\n' | (cd "$fleet_of" && pfw fleet group edge) >/dev/null
+fits=$fleet_of/inventory/group_vars/servers.yml
+printf 'set\tinterfaces\tens5\nset\tfit\ttrue\n' | (cd "$fleet_of" && pfw fleet group servers) >/dev/null
 has 'the page turns fitting on' "$(cat "$fits")" 'pfw_fit_interfaces: true'
-has 'and reads it back' "$(cd "$fleet_of" && pfw fleet show | tr '\t' ' ')" 'set edge fit true'
+has 'and reads it back' "$(cd "$fleet_of" && pfw fleet show | tr '\t' ' ')" 'set servers fit true'
 printf '2\n1\nf\nb\nb\nq\n' | pfw menuconfig -T "$fleet_of" >/dev/null 2>&1 || true
 has 'the menus turn it off' "$(cat "$fits")" 'pfw_fit_interfaces: false'
 
