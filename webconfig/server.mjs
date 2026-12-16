@@ -398,19 +398,22 @@ const routes = {
 	},
 
 	// The running EC2 instances, as the aws command on this machine lists
-	// them: each one's Name tag, where SSH finds it, and its id.
+	// them, in every region unless one is named: each one's Name tag, where SSH
+	// finds it, its id and its region, and the regions that did not answer.
 	'GET /api/aws': async ({ query }) => {
 		const args = ['fleet', 'found', 'aws'];
-		if (query.get('region')) args.push('--region', word(query.get('region'), 'the region'));
+		args.push('--region', query.get('region') ? word(query.get('region'), 'the region') : 'all');
 		if (query.get('tag')) args.push('--tag', word(query.get('tag'), 'the tag'));
 		if (query.get('private') === 'true') args.push('--private');
+		const { out } = await must(pfw(args));
 		return {
-			found: (await must(pfw(args))).out
+			missed: out.split('\n').filter((line) => line.startsWith('missed\t')).map((line) => line.split('\t')[1]),
+			found: out
 				.split('\n')
 				.filter((line) => line.startsWith('found\t'))
 				.map((line) => {
-					const [, name, where, id = ''] = line.split('\t');
-					return { name, where, offline: false, tags: id === '-' ? [] : [id] };
+					const [, name, where, id = '', region = query.get('region') ?? ''] = line.split('\t');
+					return { name, where, offline: false, tags: id === '-' ? [] : [id], region };
 				})
 		};
 	},
@@ -450,18 +453,26 @@ const routes = {
 		const from = body.from === 'aws' ? 'aws' : 'tailscale';
 		const args = ['hosts', 'import', from, ...(body.names ?? []).map((name) => word(name, 'a machine'))];
 		if (body.tag) args.push('--tag', word(body.tag, 'the tag'));
-		if (from === 'aws' && body.region) args.push('--region', word(body.region, 'the region'));
+		// The same regions the list was of: a name is made apart from the others in it.
+		if (from === 'aws') args.push('--region', body.region ? word(body.region, 'the region') : 'all');
 		if (from === 'aws' && body.private) args.push('--private');
 		if (body.group) args.push('--group', word(body.group, 'the group'));
 		if (body.user) args.push('--user', word(body.user, 'the user'));
 		if (body.scan === false) args.push('--no-scan');
-		return { said: (await must(pfw(args))).out.trim() };
+		const done = await must(pfw(args));
+		// What it warned of is said as well: an add that went through can still
+		// have a machine that would not let it in.
+		return { said: [done.out.trim(), ...done.err.split('\n').filter((line) => line.startsWith('▲'))].join('\n') };
 	},
 	// The interfaces of one machine, over its group's; none is as the group says.
 	'POST /api/hosts/interfaces': async ({ body }) => {
 		const names = String(body.interfaces ?? '').split(/\s+/).filter(Boolean).map((name) => word(name, 'an interface'));
 		return { said: (await must(pfw(['hosts', 'interfaces', word(body.name, "the machine's name"), ...(names.length ? names : ['-'])]))).out.trim() };
 	},
+	// The user a deploy logs in to a machine as; none is the deploy's own.
+	'POST /api/hosts/user': async ({ body }) => ({
+		said: (await must(pfw(['hosts', 'user', word(body.name, "the machine's name"), body.user ? word(body.user, 'the user') : '-']))).out.trim()
+	}),
 	'POST /api/hosts/rm': async ({ body }) => ({ said: (await must(pfw(['hosts', 'rm', word(body.name, "the machine's name")]))).out.trim() }),
 	'POST /api/hosts/tag': async ({ body }) => {
 		const names = (body.names ?? []).map((name) => word(name, 'a machine'));
