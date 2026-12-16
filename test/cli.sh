@@ -442,6 +442,8 @@ has 'and owner says whose it is' "$(pfw owner)" 'acme'
 has 'and as JSON' "$(pfw --json owner)" '"id":"one-1","name":"acme","origin":"git@example.com:acme/fleet.git","commit":"abc1234","by":"me@here"'
 pfw owner claim one-1 --name acme --commit def5678 --by me@here >/dev/null
 has 'the same fleet claims it again' "$(pfw --json owner)" '"commit":"def5678"'
+refuses 'a claim names machines' 'names of machines' pfw -C "$fleet" fleet plan '--claim=web-1;id'
+refuses 'and so does its older name' 'names of machines' pfw -C "$fleet" fleet plan '--adopt=web-1;id'
 refuses 'another fleet is refused' 'belongs to another fleet: acme' pfw owner claim two-2 --name other
 refuses 'and a dry run says the same, and writes nothing' 'belongs to another fleet: acme' pfw owner claim two-2 --name other --dry-run
 has 'it is still the first fleet'"'"'s' "$(pfw --json owner)" '"id":"one-1"'

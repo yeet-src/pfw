@@ -287,8 +287,9 @@ Not tried:
 
 - **A machine belongs to one fleet.** A deploy marks each machine with
   this repository's `pfw_fleet_id` (`pfw owner`, on the machine), and stops
-  at one marked with another's. To take such a machine over, deploy with
-  `-e pfw_adopt=true`. A machine whose pfw is older than this is deployed
+  at one marked with another's. To claim such a machine for this fleet, deploy with
+  `-e pfw_adopt=true`, or `-e pfw_adopt=web-1,web-2` for those and no
+  other. A machine whose pfw is older than this is deployed
   to unmarked, and a repository with no `pfw_fleet_id` marks none:
   `pfw fleet id` gives it one.
 - **An install needs a key, and sudo.** A machine with no pfw gets the

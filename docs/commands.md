@@ -370,12 +370,14 @@ SSH (`ssh -L 7778:127.0.0.1:7778 HOST`), or give `--listen` an address
 only you reach, such as the machine's Tailscale one. It is served over
 HTTP: on a network you do not trust, the token can be read on the way.
 
-### `pfw fleet plan [--limit HOSTS] [--adopt]`, `pfw fleet deploy`, `pfw fleet status`, `pfw fleet rollback --limit HOST`, `pfw fleet check`, `pfw fleet mon [up|logs|down]`
+### `pfw fleet plan [--limit HOSTS] [--claim[=NAME,NAME]]`, `pfw fleet deploy`, `pfw fleet status`, `pfw fleet rollback --limit HOST`, `pfw fleet check`, `pfw fleet mon [up|logs|down]`
 
 What is done to a fleet's machines. `plan` shows what a deploy would
 change, `deploy` makes it, `status` asks every firewall, `rollback` undoes
 a machine's last change, and `check` reads the fleet's files as a deploy
-would without reaching a machine. `mon` runs Prometheus and Grafana for
+would without reaching a machine. Both `plan` and `deploy` stop at a
+machine another fleet deployed to last. `--claim=web-1,web-2` claims
+those two for this fleet, and `--claim` every one the deploy goes to. `mon` runs Prometheus and Grafana for
 the fleet. The menus, the page and the fleet's GitHub workflows all run
 these.
 
