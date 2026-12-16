@@ -100,9 +100,9 @@
 
 <Card.Root class="min-w-0">
 	<Card.Header>
-		<Card.Title>Deploys from GitHub Actions</Card.Title>
+		<Card.Title>Deploy from GitHub</Card.Title>
 		<Card.Description>
-			The fleet's workflows plan a deploy on a pull request and deploy on a merge. The runner has to reach every machine over SSH.
+			Optional. A pull request shows the plan, and merging it deploys, so changes are reviewed before they reach a machine.
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="grid gap-6">
@@ -113,18 +113,22 @@
 				void name();
 			}}
 		>
-			<Label for="origin">Repository on GitHub</Label>
+			<Label for="origin">1. Repository</Label>
 			<div class="flex flex-wrap gap-2">
 				<Input id="origin" class="w-[28rem] max-w-full font-mono" placeholder="git@github.com:acme/fleet.git" bind:value={origin} />
 				<Button type="submit" variant="outline" disabled={config.busy || origin.trim() === fleet.origin}>Save</Button>
 				<Button type="button" variant="outline" disabled={config.busy || !fleet.origin} onclick={push}>Push {fleet.branch}…</Button>
 			</div>
-			<p class="text-muted-foreground text-xs">This is the fleet's git remote named origin. A push uses the git access of the machine this page is served from.</p>
+			<p class="text-muted-foreground text-xs">Where this fleet is pushed, with the git access of the machine this page runs on.</p>
 		</form>
 
+		{#if !fleet.origin}
+			<p class="text-muted-foreground border-t pt-5 text-sm">Save a repository to set up the rest.</p>
+		{:else}
 		<!-- A deploy is SSH from the runner to every machine: the choice is how it gets there. -->
 		<div class="grid gap-2">
-			<Label>How the workflows reach the machines</Label>
+			<Label>2. How GitHub reaches your machines</Label>
+			<p class="text-muted-foreground text-xs">A deploy logs in to each machine over SSH, so it has to run somewhere that can reach them.</p>
 			<div class="grid gap-2">
 				{#each REACH as way (way.id)}
 					<label class="flex cursor-pointer gap-3 rounded-lg border p-3 {reach === way.id ? 'border-foreground/40 bg-muted/40' : ''}">
@@ -198,31 +202,26 @@
 			{/if}
 		</div>
 
-		<div class="grid gap-3 rounded-lg border p-4">
-			<div class="text-sm">
-				{#if fleet.gh.account}
-					On GitHub this page acts as <span class="font-mono font-medium">{fleet.gh.account}</span>, the account the gh command is logged in to on the machine that
-					serves it.
-				{:else}
-					<span class="text-destructive">{why}</span>
-				{/if}
-				{#if fleet.gh.account && why}<span class="text-muted-foreground"> {why}</span>{/if}
-			</div>
+		<div class="grid gap-5">
 			<div class="grid gap-1.5">
-				<Label for="key">Deploy key</Label>
+				<Label for="key">3. SSH key</Label>
 				<div class="flex flex-wrap gap-2">
 					<Input id="key" class="w-80 font-mono" bind:value={key} />
-					<Button variant="outline" disabled={config.busy || !able || !key.trim()} onclick={send}>Send as PFW_DEPLOY_KEY…</Button>
+					<Button variant="outline" disabled={config.busy || !able || !key.trim()} onclick={send}>Send to GitHub…</Button>
 				</div>
 				<p class="text-muted-foreground max-w-prose text-xs">
-					A private key file on the machine that serves this page, which the fleet's machines accept. By hand: <code>gh secret set PFW_DEPLOY_KEY &lt; KEYFILE</code>
+					The private key GitHub logs in to the machines with: a file on the machine this page runs on, whose public key the machines accept. By hand: <code>gh secret set PFW_DEPLOY_KEY &lt; KEYFILE</code>
 				</p>
 			</div>
 			<div class="grid gap-1.5">
-				<Label>Environment</Label>
-				<div><Button variant="outline" disabled={config.busy || !able} onclick={environment}>Make the environment production…</Button></div>
-				<p class="text-muted-foreground max-w-prose text-xs">A deploy waits on it. By hand: Settings, Environments, New environment, production.</p>
+				<Label>4. Approval</Label>
+				<div><Button variant="outline" disabled={config.busy || !able} onclick={environment}>Create the environment…</Button></div>
+				<p class="text-muted-foreground max-w-prose text-xs">Deploys wait for the <code>production</code> environment. Create it here, then add reviewers on GitHub if each deploy should be approved.</p>
 			</div>
+			<p class="text-muted-foreground text-xs">
+				{#if why}<span class="text-destructive">{why}</span>{:else}These two are set on GitHub as <span class="text-foreground font-medium">{fleet.gh.account}</span>, the account gh is logged in to where this page runs.{/if}
+			</p>
 		</div>
+		{/if}
 	</Card.Content>
 </Card.Root>

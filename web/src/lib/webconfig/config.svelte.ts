@@ -81,7 +81,7 @@ class Config {
 	#token = '';
 
 	/** Which menu is open, and the machines a plan or a deploy is limited to. */
-	tab = $state<'machines' | 'groups' | 'remotes' | 'github' | 'control' | 'deploy'>('machines');
+	tab = $state<'machines' | 'groups' | 'deploy' | 'settings'>('machines');
 	limit = $state('');
 	/** A deploy takes over machines that belong to another fleet. */
 	adopt = $state(false);

@@ -1,34 +1,32 @@
 <script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import Logo from '#lib/components/Logo.svelte';
 	import UnplugIcon from '@lucide/svelte/icons/unplug';
-	import ControlPage from '#lib/components/webconfig/ControlPage.svelte';
 	import Deploy from '#lib/components/webconfig/Deploy.svelte';
-	import Github from '#lib/components/webconfig/Github.svelte';
 	import Groups from '#lib/components/webconfig/Groups.svelte';
 	import Machines from '#lib/components/webconfig/Machines.svelte';
 	import Version from '#lib/components/webconfig/Version.svelte';
 	import Tools from '#lib/components/webconfig/Tools.svelte';
-	import Remotes from '#lib/components/webconfig/Remotes.svelte';
+	import Settings from '#lib/components/webconfig/Settings.svelte';
 	import { config } from '#lib/webconfig/config.svelte.js';
 
-	// The fleet's menus, as `pfw webconfig` serves them: one tab a menu.
+	// The work, in the order it is done, and then what is set up once.
 	const TABS = [
 		['machines', 'Machines'],
 		['groups', 'Groups'],
-		['remotes', 'Remotes'],
-		['github', 'GitHub'],
-		['control', 'Control page'],
-		['deploy', 'Commit and deploy']
+		['deploy', 'Deploy'],
+		['settings', 'Settings']
 	] as const;
 
 	$effect(() => config.start());
 
 	const fleet = $derived(config.fleet);
+	const changes = $derived(fleet?.changed.length ?? 0);
 </script>
 
-<main class="mx-auto grid max-w-6xl gap-5 p-4 sm:p-6">
+<main class="mx-auto grid max-w-5xl gap-6 p-4 sm:p-6">
 	<header class="flex flex-wrap items-center gap-x-5 gap-y-3">
 		<Logo />
 
@@ -51,13 +49,26 @@
 		</nav>
 
 		{#if fleet}
-			<span class="text-muted-foreground ml-auto min-w-0 truncate font-mono text-xs" title={fleet.dir}>
-				{fleet.dir} · {fleet.version ? `pfw ${fleet.version}` : 'no pfw version'} · {fleet.branch || 'no branch'}{fleet.commit ? ` @ ${fleet.commit.split(' ')[0]}` : ''}
+			<span
+				class="text-muted-foreground ml-auto min-w-0 truncate text-sm"
+				title="{fleet.dir}, on {fleet.branch || 'no branch'}{fleet.commit ? ` at ${fleet.commit}` : ''}"
+			>
+				<span class="text-foreground font-medium">{fleet.dir.split('/').at(-1)}</span>{fleet.version ? ` · pfw ${fleet.version}` : ''}
 			</span>
 		{/if}
 	</header>
 
-	{#if fleet}<Tools /><Version {fleet} />{/if}
+	{#if fleet}
+		<Tools missing />
+		<Version {fleet} />
+		<!-- What was changed here does nothing until it is committed and deployed: said wherever it was changed. -->
+		{#if changes && config.tab !== 'deploy'}
+			<div class="bg-caution/10 border-caution/40 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 text-sm">
+				<span>You have changes that are not deployed yet.</span>
+				<Button class="ml-auto" size="sm" onclick={() => (config.tab = 'deploy')}>Review and deploy</Button>
+			</div>
+		{/if}
+	{/if}
 
 	{#if config.unreachable}
 		<Alert.Root variant="destructive">
@@ -71,12 +82,8 @@
 		<Machines {fleet} />
 	{:else if config.tab === 'groups'}
 		<Groups {fleet} />
-	{:else if config.tab === 'remotes'}
-		<Remotes {fleet} />
-	{:else if config.tab === 'github'}
-		<Github {fleet} />
-	{:else if config.tab === 'control'}
-		<ControlPage {fleet} />
+	{:else if config.tab === 'settings'}
+		<Settings {fleet} />
 	{:else}
 		<Deploy {fleet} />
 	{/if}

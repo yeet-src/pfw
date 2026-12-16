@@ -25,7 +25,7 @@
 
 	// Why a machine's firewall does not answer, and what would mend it.
 	function unready(probe: Probe | undefined): { label: string; about: string; mended: boolean } {
-		const keyed = fleet.key ? 'The next deploy does it, with the yeet key this page holds.' : 'Give this page a yeet key, under Commit and deploy, and the next deploy does it.';
+		const keyed = fleet.key ? 'The next deploy does it, with the yeet key this page holds.' : 'Give this page a yeet key, under Deploy, and the next deploy does it.';
 		switch (probe?.state) {
 			case 'none':
 				return { label: 'no pfw yet', about: `pfw is not installed on it. ${keyed}${probe.sudo ? '' : ' Its user has no sudo without a password, which the installer needs.'}`, mended: fleet.key && !!probe.sudo };
@@ -59,7 +59,7 @@
 					machine,
 					is: 'attention',
 					label: `belongs to ${owner.name || 'another fleet'}`,
-					about: `Another fleet deploys to it: ${owner.name || owner.id}${owner.origin ? ` (${owner.origin})` : ''}, last ${owner.at}${owner.by ? ` by ${owner.by}` : ''}. A deploy from here stops at it. To take it over, tick Take over under Commit and deploy.`,
+					about: `Another fleet deploys to it: ${owner.name || owner.id}${owner.origin ? ` (${owner.origin})` : ''}, last ${owner.at}${owner.by ? ` by ${owner.by}` : ''}. A deploy from here stops at it. To take it over, tick Take over under Deploy.`,
 					tone: 'bg-destructive/15',
 					differs: []
 				};
