@@ -48,7 +48,7 @@ run, and deploy. Watching them is the control page's.
 - [ ] **A container.** The server, the page, Ansible and the pfw command in
   one image, with Tailscale inside it, the fleet's repository and an SSH
   key mounted: run from any machine, a Mac included.
-- [x] **A fleet is kept with a version of pfw.** `pfw_version` in a fleet's
+- [x] **A fleet uses one version of pfw.** `pfw_version` in a fleet's
   all.yml is the playbooks a deploy runs, the pfw that runs them and the
   pfw a deploy installs. A fleet holds no copy of the playbooks, and
   `pfw fleet migrate` takes an older fleet's copy out.

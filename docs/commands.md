@@ -387,7 +387,7 @@ which is how a fleet changes one.
 
 ### `pfw fleet version [VERSION]`, `pfw fleet migrate [VERSION]`
 
-A fleet says which pfw it is kept with: `pfw_version` in its
+A fleet says which pfw it uses: `pfw_version` in its
 `inventory/group_vars/all.yml`, as a release is tagged. That one word is
 the playbooks a deploy runs, the pfw that runs them, and the pfw a deploy
 installs on a machine, or moves a machine to. `pfw fleet plan` and

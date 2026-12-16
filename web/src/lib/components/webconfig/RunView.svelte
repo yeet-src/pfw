@@ -26,7 +26,7 @@
 		'Install pfw': ['pfw was installed', 'pfw would be installed'],
 		'Log the machine in to yeet': ['Logged in to yeet', 'Would be logged in to yeet'],
 		// A plan says this in its own note, with the versions.
-		"Move the machine to the fleet's pfw": ["Moved to the pfw the fleet is kept with", ''],
+		"Move the machine to the fleet's pfw": ["Moved to the pfw the fleet uses", ''],
 		'Fit the interfaces to pfw': ['The interfaces were fit to pfw', 'The interfaces would be fit to pfw'],
 		'Make the control page match': ['Routes for a served control page were set', 'Routes for a served control page would be set'],
 		'Make the census match': ['The census was set', 'The census would be set'],

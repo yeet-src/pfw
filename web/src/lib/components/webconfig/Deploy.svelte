@@ -63,7 +63,7 @@
 
 	// Of the machines a deploy goes to, those it would install pfw on or log in.
 	const sets = $derived(within.map((machine) => machine.name).filter((name) => unset.includes(name)));
-	// And those it would move to the pfw the fleet is kept with: a restart.
+	// And those it would move to the pfw the fleet uses: a restart.
 	const moves = $derived(
 		within.filter((machine) => {
 			const has = live.seen[machine.name]?.version;
