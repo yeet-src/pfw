@@ -66,6 +66,9 @@ said=$(pfw help)
 for word in 'pfw setup' 'pfw confirm' 'pfw rollback' 'pfw logs' 'pfw upgrade' 'pfw uninstall' '--confirm [TIME]'; do
 	has "help lists $word" "$said" "$word"
 done
+has 'help gives each command a line, with what it does' "$(printf '%s\n' "$said" | grep '^  pfw up ' | tr -s ' ')" ' pfw up apply the pfw service from its build, and start it'
+# The shell takes the last of two functions with one name, and says nothing.
+lacks 'no function of pfw is defined twice' "$(grep -oE '^[a-z_]+\(\)' "$here/bin/pfw" | sort | uniq -d)" '()'
 has 'the version of a build of one'"'"'s own is dev' "$(pfw --version)" 'pfw dev'
 
 # ---- settings ---------------------------------------------------------------

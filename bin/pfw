@@ -2989,7 +2989,7 @@ heading() {
 	m_title=$1 m_about=${2:-}
 	if [ -n "$ui" ]; then : >"$m_items"; else printf '\n%s  %s\n' "$(name "$1")" "$(note "$m_about")"; fi
 }
-row() {
+menu_row() {
 	case ${3:-} in
 	menu) printf '    %s%s  --->' "$1" "${2:+ ($2)}" ;;
 	flag) printf '[%s] %s' "$([ "$2" = true ] && printf '*' || printf ' ')" "$1" ;;
@@ -2999,8 +2999,8 @@ row() {
 }
 # A row to choose: what is typed for it, its name, what it holds, its kind.
 item() {
-	if [ -n "$ui" ]; then printf '%s\t%s\n' "$1" "$(row "$2" "${3:-}" "${4:-}")" >>"$m_items"; else
-		printf '  %s  %s\n' "$(value "$1")" "$(row "$2" "${3:-}" "${4:-}")"
+	if [ -n "$ui" ]; then printf '%s\t%s\n' "$1" "$(menu_row "$2" "${3:-}" "${4:-}")" >>"$m_items"; else
+		printf '  %s  %s\n' "$(value "$1")" "$(menu_row "$2" "${3:-}" "${4:-}")"
 	fi
 }
 # The way out, as a row: full-screen it is the button.
