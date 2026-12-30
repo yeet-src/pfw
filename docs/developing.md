@@ -5,15 +5,16 @@ is the picture this fills in.
 
 ## Building
 
-On Linux. On macOS, inside the Lima VM (see the repository's `AGENTS.md`).
+On Linux. On macOS, inside a Lima VM.
 
 ```sh
 make             # dist/: the four bundles, the control page, bin/vm.bpf.o and service.toml
-make test        # unit tests under `yeet test`, and a syntax check of the shell scripts
+make test        # unit tests under `yeet test`, the pfw command's own (test/cli.sh), and a syntax check of the shell scripts
 make up          # pfw up on dist/: create or update the service, and start it
 make down        # stop it
 make remove      # stop it and remove the service from yeet
 make e2e         # test/e2e.sh against the firewall that is up, on lo
+make scratch     # the same test against a scratch firewall of its own: safe beside a real one
 make install     # pfw into $(PREFIX)/bin, the service into $(PREFIX)/share/pfw
 make uninstall
 make pkg         # pkg/pfw.tar.gz: what install.sh installs
